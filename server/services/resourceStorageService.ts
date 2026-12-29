@@ -4,6 +4,12 @@ import path from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { db, handleDbError, schema } from '../database/client.ts';
 import { badRequest, notFound } from '../utils/errors.ts';
+import {
+  deleteStorageObject,
+  downloadStorageObject,
+  getActiveStorageProvider,
+  uploadStorageObject,
+} from './gcsStorageService.ts';
 
 const STORAGE_ROOT = path.resolve(process.cwd(), 'storage', 'resources');
 
@@ -44,18 +50,33 @@ export async function storeGeneratedResourceFile(params: {
 }): Promise<{ fileRecord: typeof schema.files.$inferSelect; filePath: string }> {
   const format: ExportFormat = params.format ?? 'md';
   const meta = FORMAT_META[format];
-  const ownerDir = assertContainedPath(path.join(STORAGE_ROOT, String(params.ownerId)));
-  await fs.mkdir(ownerDir, { recursive: true });
-
   const fileIdToken = crypto.randomUUID();
   const baseName = sanitizeFilenameBase(params.title);
-  const storageKey = `users/${params.ownerId}/${fileIdToken}-${baseName}.${meta.ext}`;
-  const diskPath = assertContainedPath(path.join(ownerDir, `${fileIdToken}.${meta.ext}`));
+  const originalName = `${baseName}.${meta.ext}`;
   const payloadBuffer = Buffer.from(params.content, 'utf8');
 
-  await fs.writeFile(diskPath, payloadBuffer);
+  let storageKey: string;
+  let storageProvider: string;
+  let localDiskPath: string | null = null;
 
-  const storageProvider = process.env['GCS_BUCKET_NAME'] ? 'gcs-staged' : 'local-storage';
+  if (getActiveStorageProvider() === 'gcs') {
+    storageKey = `users/${params.ownerId}/${fileIdToken}.${meta.ext}`;
+    const uploaded = await uploadStorageObject({
+      storageKey,
+      buffer: payloadBuffer,
+      mimeType: meta.mimeType,
+      originalName,
+      providerOverride: 'gcs',
+    });
+    storageProvider = uploaded.provider;
+  } else {
+    const ownerDir = assertContainedPath(path.join(STORAGE_ROOT, String(params.ownerId)));
+    await fs.mkdir(ownerDir, { recursive: true });
+    storageKey = `users/${params.ownerId}/${fileIdToken}-${baseName}.${meta.ext}`;
+    localDiskPath = assertContainedPath(path.join(ownerDir, `${fileIdToken}.${meta.ext}`));
+    await fs.writeFile(localDiskPath, payloadBuffer);
+    storageProvider = 'local-storage';
+  }
 
   try {
     const [fileRecord] = await db
@@ -63,7 +84,7 @@ export async function storeGeneratedResourceFile(params: {
       .values({
         ownerId: params.ownerId,
         projectId: params.projectId,
-        originalName: `${baseName}.${meta.ext}`,
+        originalName,
         mimeType: meta.mimeType,
         sizeBytes: payloadBuffer.byteLength,
         storageKey,
@@ -78,7 +99,11 @@ export async function storeGeneratedResourceFile(params: {
       filePath: storageKey,
     };
   } catch (err) {
-    await fs.unlink(diskPath).catch(() => undefined);
+    if (localDiskPath) {
+      await fs.unlink(localDiskPath).catch(() => undefined);
+    } else if (storageProvider === 'gcs') {
+      await deleteStorageObject({ storageKey, provider: 'gcs' }).catch(() => undefined);
+    }
     handleDbError('resourceStorageService.storeGeneratedResourceFile', err);
   }
 }
@@ -94,6 +119,19 @@ export async function readOwnedResourceFile(params: {
     .limit(1);
 
   if (!file) throw notFound('Stored resource file not found.');
+
+  if (file.storageProvider === 'gcs') {
+    const buffer = await downloadStorageObject({
+      storageKey: file.storageKey,
+      provider: 'gcs',
+    });
+    if (!buffer) return null;
+    return {
+      buffer,
+      mimeType: file.mimeType,
+      originalName: file.originalName,
+    };
+  }
 
   // Parse UUID + extension from storageKey: users/<ownerId>/<uuid>-<base>.<ext>
   const filePart = path.basename(file.storageKey);

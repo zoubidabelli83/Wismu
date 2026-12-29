@@ -1866,10 +1866,10 @@ function evaluateConceptAnalysis(input) {
     }
   }
   const completenessScore = Math.round(points / requiredFields.length * 100);
-  const status2 = points === 0 ? "unvalidated" : missingFields.length === 0 && weakFields.length === 0 ? "ready" : "needs_review";
+  const status3 = points === 0 ? "unvalidated" : missingFields.length === 0 && weakFields.length === 0 ? "ready" : "needs_review";
   return {
     completenessScore,
-    status: status2,
+    status: status3,
     fieldResults,
     missingFields,
     weakFields,
@@ -1990,10 +1990,10 @@ function evaluateNeedsAnalysis(input) {
     );
   }
   const completenessScore = Math.round(points / fields.length * 100);
-  const status2 = points === 0 ? "unvalidated" : missingFields.length === 0 && weakFields.length === 0 && gapCompetencyAligned ? "ready" : "needs_review";
+  const status3 = points === 0 ? "unvalidated" : missingFields.length === 0 && weakFields.length === 0 && gapCompetencyAligned ? "ready" : "needs_review";
   return {
     completenessScore,
-    status: status2,
+    status: status3,
     gapCompetencyAligned,
     missingFields,
     weakFields,
@@ -3040,10 +3040,10 @@ function hasKeywordOverlap(a, b) {
   }
   return false;
 }
-function pointsForStatus(status2) {
-  if (status2 === "Satisfactory") return 100;
-  if (status2 === "Needs Improvement") return 50;
-  if (status2 === "Missing Information") return 0;
+function pointsForStatus(status3) {
+  if (status3 === "Satisfactory") return 100;
+  if (status3 === "Needs Improvement") return 50;
+  if (status3 === "Missing Information") return 0;
   return null;
 }
 function computeScoreCalculation(dimensions) {
@@ -3155,17 +3155,17 @@ async function analyzeProjectQuality(projectId, ownerId, options = {}) {
     }
   }
   const dimensions = [];
-  const pushDim = (id, dimension, status2, finding, explanation, evidence, recommendedImprovement, priority) => {
+  const pushDim = (id, dimension, status3, finding, explanation, evidence, recommendedImprovement, priority) => {
     dimensions.push({
       id,
       dimension,
-      status: status2,
+      status: status3,
       finding,
       explanation,
       evidence,
       recommendedImprovement,
       priority,
-      points: pointsForStatus(status2)
+      points: pointsForStatus(status3)
     });
   };
   if (!needs) {
@@ -3189,16 +3189,16 @@ async function analyzeProjectQuality(projectId, ownerId, options = {}) {
       constraints: needs.constraints,
       availableResources: needs.availableResources
     });
-    const status2 = needsEval.status === "ready" ? "Satisfactory" : "Needs Improvement";
+    const status3 = needsEval.status === "ready" ? "Satisfactory" : "Needs Improvement";
     pushDim(
       "needs-analysis-completeness",
       "Needs-analysis completeness",
-      status2,
+      status3,
       `Needs analysis completeness is ${needsEval.completenessScore}%.`,
       needsEval.gapCompetencyAligned ? "Learning gaps and required competencies are both documented." : "Learning gaps and required competencies are not yet fully linked.",
       `Missing: ${needsEval.missingFields.length > 0 ? needsEval.missingFields.join(", ") : "none"}. Brief: ${needsEval.weakFields.length > 0 ? needsEval.weakFields.join(", ") : "none"}.`,
       needsEval.recommendations[0] ?? "Maintain periodic updates as learner cohorts change.",
-      status2 === "Satisfactory" ? "low" : "medium"
+      status3 === "Satisfactory" ? "low" : "medium"
     );
   }
   if (objectives.length === 0) {
@@ -3216,16 +3216,16 @@ async function analyzeProjectQuality(projectId, ownerId, options = {}) {
     const incompleteClarity = objectives.filter(
       (o) => !o.actionVerb.trim() || o.expectedPerformance.trim().length < 10 || !o.conditions.trim()
     );
-    const status2 = incompleteClarity.length === 0 ? "Satisfactory" : "Needs Improvement";
+    const status3 = incompleteClarity.length === 0 ? "Satisfactory" : "Needs Improvement";
     pushDim(
       "objective-clarity",
       "Learning objective clarity",
-      status2,
+      status3,
       incompleteClarity.length === 0 ? `All ${objectives.length} objective(s) specify action, performance, and conditions.` : `${incompleteClarity.length} of ${objectives.length} objective(s) lack clear performance detail or conditions.`,
       "Clear objectives tell learners and evaluators exactly what must be demonstrated and under what context.",
       `Checked ${objectives.length} saved objectives; ${incompleteClarity.length} flagged.`,
       incompleteClarity.length === 0 ? "Keep statements concise and learner-centered." : "Specify missing conditions or sharpen the expected performance clause.",
-      status2 === "Satisfactory" ? "low" : "high"
+      status3 === "Satisfactory" ? "low" : "high"
     );
   }
   if (objectives.length === 0) {
@@ -3252,16 +3252,16 @@ async function analyzeProjectQuality(projectId, ownerId, options = {}) {
     );
     const vagueCount = validations.filter((v) => v.hasVagueVerb).length;
     const unmeasurableCount = validations.filter((v) => !v.isMeasurable).length;
-    const status2 = vagueCount === 0 && unmeasurableCount === 0 ? "Satisfactory" : "Needs Improvement";
+    const status3 = vagueCount === 0 && unmeasurableCount === 0 ? "Satisfactory" : "Needs Improvement";
     pushDim(
       "objective-measurability",
       "Objective measurability",
-      status2,
-      status2 === "Satisfactory" ? `All ${objectives.length} objective(s) pass Revised Bloom measurability checks.` : `${unmeasurableCount} objective(s) are not yet measurable (${vagueCount} use vague verbs).`,
+      status3,
+      status3 === "Satisfactory" ? `All ${objectives.length} objective(s) pass Revised Bloom measurability checks.` : `${unmeasurableCount} objective(s) are not yet measurable (${vagueCount} use vague verbs).`,
       "Observable verbs and explicit success criteria allow objective assessment.",
       `Vague verbs found: ${vagueCount}. Missing success criteria or brief performance: ${unmeasurableCount}.`,
-      status2 === "Satisfactory" ? "Maintain a balanced spread across Bloom levels matching course difficulty." : "Replace vague verbs with observable alternatives and add explicit success criteria.",
-      vagueCount > 0 ? "high" : status2 === "Satisfactory" ? "low" : "medium"
+      status3 === "Satisfactory" ? "Maintain a balanced spread across Bloom levels matching course difficulty." : "Replace vague verbs with observable alternatives and add explicit success criteria.",
+      vagueCount > 0 ? "high" : status3 === "Satisfactory" ? "low" : "medium"
     );
   }
   if (modules.length === 0) {
@@ -3282,15 +3282,15 @@ async function analyzeProjectQuality(projectId, ownerId, options = {}) {
     }
     const emptyModules = modules.filter((m) => (sessionsByModule.get(m.id) ?? 0) === 0);
     const sessionsMissingDuration = sessions.filter((s) => !s.durationMinutes || s.durationMinutes <= 0);
-    const status2 = emptyModules.length === 0 && sessions.length > 0 && sessionsMissingDuration.length === 0 ? "Satisfactory" : "Needs Improvement";
+    const status3 = emptyModules.length === 0 && sessions.length > 0 && sessionsMissingDuration.length === 0 ? "Satisfactory" : "Needs Improvement";
     pushDim(
       "course-structure-coherence",
       "Course structure coherence",
-      status2,
-      status2 === "Satisfactory" ? `${modules.length} module(s) and ${sessions.length} timed session(s) are coherently structured.` : `Structural gaps found: ${emptyModules.length} empty module(s), ${sessionsMissingDuration.length} session(s) without duration.`,
+      status3,
+      status3 === "Satisfactory" ? `${modules.length} module(s) and ${sessions.length} timed session(s) are coherently structured.` : `Structural gaps found: ${emptyModules.length} empty module(s), ${sessionsMissingDuration.length} session(s) without duration.`,
       "Empty modules or missing durations hinder learner pacing and facilitator planning.",
       `${modules.length} module(s), ${sessions.length} session(s), total ${sessions.reduce((s, r) => s + (r.durationMinutes || 0), 0)} min.`,
-      status2 === "Satisfactory" ? "Periodically verify total planned time against delivery calendar." : "Populate every module with timed sessions.",
+      status3 === "Satisfactory" ? "Periodically verify total planned time against delivery calendar." : "Populate every module with timed sessions.",
       emptyModules.length > 0 ? "high" : "medium"
     );
   }
@@ -3307,11 +3307,11 @@ async function analyzeProjectQuality(projectId, ownerId, options = {}) {
     );
   } else {
     const alignedToSubject = subjectKeywords.size === 0 || hasKeywordOverlap(subjectKeywords, contentCorpus);
-    const status2 = alignedToSubject ? "Satisfactory" : "Needs Improvement";
+    const status3 = alignedToSubject ? "Satisfactory" : "Needs Improvement";
     pushDim(
       "content-relevance",
       "Content relevance",
-      status2,
+      status3,
       alignedToSubject ? "Saved content aligns topically with the project subject." : "Weak lexical overlap detected between saved content and project subject/description.",
       "Course readings, notes, and examples should visibly reinforce the core discipline.",
       `${totalContentItems} content item(s), ${resources.length} approved resource(s).`,
@@ -3334,16 +3334,16 @@ async function analyzeProjectQuality(projectId, ownerId, options = {}) {
     const outcomesPopulated = sessions.filter(
       (s) => Array.isArray(s.learningOutcomes) && s.learningOutcomes.some((o) => o.trim())
     ).length;
-    const status2 = outcomesPopulated === sessions.length ? "Satisfactory" : "Needs Improvement";
+    const status3 = outcomesPopulated === sessions.length ? "Satisfactory" : "Needs Improvement";
     pushDim(
       "instructional-sequencing",
       "Instructional sequencing",
-      status2,
-      status2 === "Satisfactory" ? `All ${sessions.length} sequenced sessions carry explicit outcomes.` : `${sessions.length - outcomesPopulated} of ${sessions.length} session(s) are missing outcomes needed to verify progression.`,
+      status3,
+      status3 === "Satisfactory" ? `All ${sessions.length} sequenced sessions carry explicit outcomes.` : `${sessions.length - outcomesPopulated} of ${sessions.length} session(s) are missing outcomes needed to verify progression.`,
       "Explicit session outcomes let reviewers trace scaffolding from foundational to applied skills.",
       `${outcomesPopulated}/${sessions.length} sessions have documented learning outcomes.`,
-      status2 === "Satisfactory" ? "Confirm prerequisite topics appear before complex application tasks." : "Add learning outcomes to each session in sequence order.",
-      status2 === "Satisfactory" ? "low" : "medium"
+      status3 === "Satisfactory" ? "Confirm prerequisite topics appear before complex application tasks." : "Add learning outcomes to each session in sequence order.",
+      status3 === "Satisfactory" ? "low" : "medium"
     );
   }
   if (objectives.length === 0 || totalContentItems === 0 && resources.length === 0) {
@@ -3359,11 +3359,11 @@ async function analyzeProjectQuality(projectId, ownerId, options = {}) {
     );
   } else {
     const gapCount = objectivesWithoutContent.length;
-    const status2 = gapCount === 0 ? "Satisfactory" : "Needs Improvement";
+    const status3 = gapCount === 0 ? "Satisfactory" : "Needs Improvement";
     pushDim(
       "objective-content-alignment",
       "Objective-content alignment",
-      status2,
+      status3,
       gapCount === 0 ? "All approved objectives have related teaching content." : `${gapCount} objective(s) lack related teaching content.`,
       "Uncovered objectives leave learners without instructional scaffolding prior to practice or grading.",
       gapCount === 0 ? `${objectives.length}/${objectives.length} objectives matched.` : `Unmatched: ${objectivesWithoutContent.map((o) => o.actionVerb).join(", ")}.`,
@@ -3384,11 +3384,11 @@ async function analyzeProjectQuality(projectId, ownerId, options = {}) {
     );
   } else {
     const gapCount = objectivesWithoutActivities.length;
-    const status2 = gapCount === 0 ? "Satisfactory" : "Needs Improvement";
+    const status3 = gapCount === 0 ? "Satisfactory" : "Needs Improvement";
     pushDim(
       "objective-activity-alignment",
       "Objective-activity alignment",
-      status2,
+      status3,
       gapCount === 0 ? "All approved objectives have aligned practice activities." : `${gapCount} objective(s) have no clearly linked practice activity.`,
       "Active practice turns conceptual understanding into observable competency.",
       `${objectives.length - gapCount}/${objectives.length} objectives matched against ${activities.length} activity item(s).`,
@@ -3409,11 +3409,11 @@ async function analyzeProjectQuality(projectId, ownerId, options = {}) {
     );
   } else {
     const gapCount = objectivesWithoutAssessments.length;
-    const status2 = gapCount === 0 ? "Satisfactory" : "Needs Improvement";
+    const status3 = gapCount === 0 ? "Satisfactory" : "Needs Improvement";
     pushDim(
       "objective-assessment-alignment",
       "Objective-assessment alignment",
-      status2,
+      status3,
       gapCount === 0 ? "All approved objectives are measured by at least one assessment." : `${gapCount} objective(s) have no corresponding assessment.`,
       "Unassessed objectives leave mastery unverified.",
       `${objectives.length - gapCount}/${objectives.length} objectives matched against ${assessments2.length} assessment(s).`,
@@ -3437,15 +3437,15 @@ async function analyzeProjectQuality(projectId, ownerId, options = {}) {
     const missingLink = assessments2.filter((a) => !a.linkedOutcome.trim());
     const totalWeight = assessments2.reduce((sum, a) => sum + (a.weightPercent || 0), 0);
     const weightIssue = totalWeight > 0 && totalWeight !== 100;
-    const status2 = missingCriteria.length === 0 && missingLink.length === 0 && !weightIssue ? "Satisfactory" : "Needs Improvement";
+    const status3 = missingCriteria.length === 0 && missingLink.length === 0 && !weightIssue ? "Satisfactory" : "Needs Improvement";
     pushDim(
       "assessment-quality",
       "Assessment quality",
-      status2,
-      status2 === "Satisfactory" ? "Assessments include criteria, linked outcomes, and balanced weights." : `Issues found: ${missingCriteria.length} missing criteria, ${missingLink.length} unlinked, weight total ${totalWeight}%.`,
+      status3,
+      status3 === "Satisfactory" ? "Assessments include criteria, linked outcomes, and balanced weights." : `Issues found: ${missingCriteria.length} missing criteria, ${missingLink.length} unlinked, weight total ${totalWeight}%.`,
       "Transparent criteria and valid weighting support fair, consistent evaluation.",
       `${assessments2.length} assessment(s), total weight ${totalWeight}%.`,
-      status2 === "Satisfactory" ? "Consider adding a rubric for complex performance tasks." : "Complete missing criteria/linked outcomes and balance weights to sum to 100%.",
+      status3 === "Satisfactory" ? "Consider adding a rubric for complex performance tasks." : "Complete missing criteria/linked outcomes and balance weights to sum to 100%.",
       missingCriteria.length > 0 ? "high" : "medium"
     );
   }
@@ -3465,16 +3465,16 @@ async function analyzeProjectQuality(projectId, ownerId, options = {}) {
       "medium"
     );
   } else {
-    const status2 = activeMethods.length > 0 || activities.length >= 1 ? "Satisfactory" : "Needs Improvement";
+    const status3 = activeMethods.length > 0 || activities.length >= 1 ? "Satisfactory" : "Needs Improvement";
     pushDim(
       "learner-engagement",
       "Learner engagement",
-      status2,
-      status2 === "Satisfactory" ? "Active learning evidence is present via methods or participatory activities." : "Selected approach appears largely passive with no interactive tasks.",
+      status3,
+      status3 === "Satisfactory" ? "Active learning evidence is present via methods or participatory activities." : "Selected approach appears largely passive with no interactive tasks.",
       "Active processing deepens retention and motivation.",
       `${activeMethods.length} active method(s), ${activities.length} activity item(s).`,
-      status2 === "Satisfactory" ? "Balance instructor explanation with short check-ins or peer dialogue." : "Incorporate collaborative, case-based, or problem-solving activities.",
-      status2 === "Satisfactory" ? "low" : "medium"
+      status3 === "Satisfactory" ? "Balance instructor explanation with short check-ins or peer dialogue." : "Incorporate collaborative, case-based, or problem-solving activities.",
+      status3 === "Satisfactory" ? "low" : "medium"
     );
   }
   const inclusionText = [
@@ -3797,7 +3797,7 @@ var init_qualityAssuranceEngine = __esm({
 // server.ts
 import "dotenv/config";
 import express2 from "express";
-import path3 from "node:path";
+import path5 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // server/index.ts
@@ -4478,29 +4478,29 @@ var AIErrorHandler = class {
     }
     const message = error instanceof Error ? error.message : String(error);
     const upper = message.toUpperCase();
-    const status2 = extractStatus(error);
+    const status3 = extractStatus(error);
     logger.error("ai_service_error", {
       task: context.task,
       model: context.model,
-      status: status2,
+      status: status3,
       // Never log API keys or full upstream payload bodies
       message: message.slice(0, 300)
     });
-    if (status2 === 401 || status2 === 403 || upper.includes("API_KEY_INVALID") || upper.includes("PERMISSION_DENIED")) {
+    if (status3 === 401 || status3 === 403 || upper.includes("API_KEY_INVALID") || upper.includes("PERMISSION_DENIED")) {
       return new AppError(
         503,
         "AI_AUTH_ERROR",
         "AI service authentication failed. Please verify the server-side Gemini API key in Settings > Secrets."
       );
     }
-    if (status2 === 429 || upper.includes("RESOURCE_EXHAUSTED") || upper.includes("RATE_LIMIT")) {
+    if (status3 === 429 || upper.includes("RESOURCE_EXHAUSTED") || upper.includes("RATE_LIMIT")) {
       return new AppError(
         429,
         "AI_RATE_LIMITED",
         "AI service quota or rate limit has been reached. Please wait a moment and try again."
       );
     }
-    if (status2 === 404 || upper.includes("NOT_FOUND")) {
+    if (status3 === 404 || upper.includes("NOT_FOUND")) {
       return new AppError(
         502,
         "AI_MODEL_NOT_FOUND",
@@ -4520,8 +4520,8 @@ var AIErrorHandler = class {
     );
   }
   static isTransient(error) {
-    const status2 = extractStatus(error);
-    if (status2 === 429 || status2 === 500 || status2 === 502 || status2 === 503 || status2 === 504) {
+    const status3 = extractStatus(error);
+    if (status3 === 429 || status3 === 500 || status3 === 502 || status3 === 503 || status3 === 504) {
       return true;
     }
     const msg = (error instanceof Error ? error.message : String(error)).toUpperCase();
@@ -9060,18 +9060,537 @@ exportRouter.get(
 
 // server/routes/fileRoutes.ts
 import { Router as Router6 } from "express";
+import multer from "multer";
 
 // server/services/fileService.ts
 init_client();
 init_errors();
-init_projectService();
 import crypto2 from "node:crypto";
+import path3 from "node:path";
 import { and as and10, desc as desc5, eq as eq11 } from "drizzle-orm";
+
+// server/validators/files.ts
+import { z as z10 } from "zod";
+var ALLOWED_MIME_TYPES = [
+  "application/pdf",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "text/plain",
+  "text/markdown",
+  "text/csv",
+  "application/json",
+  "image/png",
+  "image/jpeg",
+  "image/webp"
+];
+var ALLOWED_MIME_SET = new Set(ALLOWED_MIME_TYPES);
+var MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024;
+var createFileMetadataSchema = z10.object({
+  projectId: z10.number().int().positive().nullable().optional(),
+  originalName: z10.string().trim().min(1, "File name is required.").max(255).refine((name) => !name.includes("..") && !name.includes("/") && !name.includes("\\"), {
+    message: "File name must not contain path separators."
+  }),
+  mimeType: z10.enum(ALLOWED_MIME_TYPES),
+  sizeBytes: z10.number().int().min(1).max(MAX_FILE_SIZE_BYTES),
+  visibility: z10.enum(["private", "project"]).optional()
+}).strict();
+var uploadFileFieldsSchema = z10.object({
+  projectId: z10.preprocess(
+    (val) => val === "" || val === null || val === void 0 ? void 0 : val,
+    z10.coerce.number().int().positive().optional()
+  ),
+  visibility: z10.enum(["private", "project"]).optional()
+}).strict();
+var listFilesQuerySchema = z10.object({
+  projectId: z10.coerce.number().int().positive().optional(),
+  limit: z10.coerce.number().int().min(1).max(100).default(50)
+});
+
+// server/services/gcsStorageService.ts
+init_errors();
+init_logger();
+import fs2 from "node:fs/promises";
+import path2 from "node:path";
+import { Storage } from "@google-cloud/storage";
+var LOCAL_UPLOAD_ROOT = path2.resolve(process.cwd(), "storage", "uploads");
+var GCS_BUCKET_NAME_REGEX = /^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$/;
+var DEFAULT_READINESS_CACHE_MS = 6e4;
+var cachedStorage = null;
+var cachedBucket = null;
+var cachedBucketKey = "";
+var cachedReadiness = null;
+var cachedReadinessAt = 0;
+var customClientFactory = null;
+function validateBucketName(bucketName) {
+  if (!bucketName || bucketName.includes("..") || !GCS_BUCKET_NAME_REGEX.test(bucketName)) {
+    return false;
+  }
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(bucketName)) {
+    return false;
+  }
+  return true;
+}
+function resolveStorageConfig() {
+  const rawMode = (process.env["STORAGE_PROVIDER"] ?? "").trim().toLowerCase();
+  if (rawMode !== "" && rawMode !== "local" && rawMode !== "gcs") {
+    return {
+      mode: "gcs",
+      bucketName: "",
+      projectId: void 0,
+      configured: false,
+      configError: 'Invalid STORAGE_PROVIDER setting. Supported values are "local" and "gcs".'
+    };
+  }
+  const mode = rawMode === "gcs" ? "gcs" : "local";
+  if (mode === "local") {
+    return {
+      mode: "local",
+      bucketName: "",
+      projectId: void 0,
+      configured: false,
+      configError: null
+    };
+  }
+  const bucketName = (process.env["GCS_BUCKET_NAME"] ?? "").trim();
+  const projectId = (process.env["GCS_PROJECT_ID"] ?? "").trim() || void 0;
+  if (!bucketName) {
+    return {
+      mode: "gcs",
+      bucketName: "",
+      projectId,
+      configured: false,
+      configError: "Google Cloud Storage is enabled (STORAGE_PROVIDER=gcs), but GCS_BUCKET_NAME is not configured."
+    };
+  }
+  if (!validateBucketName(bucketName)) {
+    return {
+      mode: "gcs",
+      bucketName,
+      projectId,
+      configured: false,
+      configError: "GCS_BUCKET_NAME is not a valid Google Cloud Storage bucket name."
+    };
+  }
+  return {
+    mode: "gcs",
+    bucketName,
+    projectId,
+    configured: true,
+    configError: null
+  };
+}
+function getActiveStorageProvider() {
+  const config = resolveStorageConfig();
+  if (config.mode === "local") {
+    return "local-storage";
+  }
+  if (!config.configured) {
+    throw new AppError(
+      503,
+      "STORAGE_CONFIG_ERROR",
+      config.configError ?? "Google Cloud Storage is not properly configured."
+    );
+  }
+  return "gcs";
+}
+function mapGcsErrorToAppError(err, context) {
+  if (err instanceof AppError) {
+    const readinessState = err.code === "STORAGE_ACCESS_DENIED" ? "access-denied" : err.code === "STORAGE_AUTH_UNAVAILABLE" ? "auth-unavailable" : err.code === "STORAGE_BUCKET_NOT_FOUND" ? "bucket-not-found" : err.code === "STORAGE_CONFIG_ERROR" ? "unconfigured" : "unavailable";
+    return { appError: err, readinessState };
+  }
+  const message = err instanceof Error ? err.message : String(err);
+  const code = typeof err === "object" && err !== null && "code" in err ? err.code : void 0;
+  const numericCode = typeof code === "number" ? code : Number(code);
+  const lower = message.toLowerCase();
+  if (lower.includes("could not load the default credentials") || lower.includes("default credentials") || lower.includes("unable to detect a project id") || lower.includes("invalid_grant") || lower.includes("metadata.google.internal") || numericCode === 401) {
+    return {
+      readinessState: "auth-unavailable",
+      appError: new AppError(
+        503,
+        "STORAGE_AUTH_UNAVAILABLE",
+        `Cloud storage authentication is unavailable for ${context}. Verify Application Default Credentials on the runtime service account.`
+      )
+    };
+  }
+  if (numericCode === 403 || lower.includes("does not have") || lower.includes("permission") && lower.includes("denied") || lower.includes("forbidden")) {
+    return {
+      readinessState: "access-denied",
+      appError: new AppError(
+        503,
+        "STORAGE_ACCESS_DENIED",
+        `Cloud storage access was denied for ${context}. Verify the runtime service account has roles/storage.objectUser on the bucket.`
+      )
+    };
+  }
+  if (numericCode === 404 || lower.includes("specified bucket does not exist") || lower.includes("bucket not found")) {
+    return {
+      readinessState: "bucket-not-found",
+      appError: new AppError(
+        503,
+        "STORAGE_BUCKET_NOT_FOUND",
+        `Configured cloud storage bucket is unavailable for ${context}. Verify GCS_BUCKET_NAME exists in the target project.`
+      )
+    };
+  }
+  return {
+    readinessState: "unavailable",
+    appError: new AppError(
+      503,
+      "STORAGE_UNAVAILABLE",
+      `Cloud storage service is currently unavailable for ${context}.`
+    )
+  };
+}
+function getBucket() {
+  const config = resolveStorageConfig();
+  if (config.mode !== "gcs") {
+    throw new AppError(
+      503,
+      "STORAGE_MODE_MISMATCH",
+      "Google Cloud Storage is disabled in local storage mode."
+    );
+  }
+  if (!config.configured) {
+    throw new AppError(
+      503,
+      "STORAGE_CONFIG_ERROR",
+      config.configError ?? "Google Cloud Storage is not properly configured."
+    );
+  }
+  const bucketKey = `${config.projectId ?? ""}:${config.bucketName}`;
+  if (cachedBucket && cachedBucketKey === bucketKey) {
+    return cachedBucket;
+  }
+  if (customClientFactory) {
+    cachedBucket = customClientFactory.createBucket({
+      bucketName: config.bucketName,
+      projectId: config.projectId
+    });
+    cachedBucketKey = bucketKey;
+    return cachedBucket;
+  }
+  try {
+    cachedStorage = new Storage({
+      ...config.projectId ? { projectId: config.projectId } : {}
+    });
+    cachedBucket = cachedStorage.bucket(config.bucketName);
+    cachedBucketKey = bucketKey;
+    return cachedBucket;
+  } catch (err) {
+    const { appError } = mapGcsErrorToAppError(err, "initialization");
+    throw appError;
+  }
+}
+async function checkStorageReadiness(options) {
+  const config = resolveStorageConfig();
+  const now = Date.now();
+  if (config.mode === "local") {
+    const result = {
+      mode: "local",
+      provider: "local-storage",
+      configured: false,
+      ready: true,
+      readinessState: "ready",
+      message: "Local development storage is active.",
+      checkedAt: new Date(now).toISOString()
+    };
+    cachedReadiness = result;
+    cachedReadinessAt = now;
+    return result;
+  }
+  if (!config.configured) {
+    const result = {
+      mode: "gcs",
+      provider: "gcs",
+      configured: false,
+      ready: false,
+      readinessState: "unconfigured",
+      message: config.configError ?? "Google Cloud Storage is not configured.",
+      checkedAt: new Date(now).toISOString()
+    };
+    cachedReadiness = result;
+    cachedReadinessAt = now;
+    return result;
+  }
+  if (!options?.force && cachedReadiness && now - cachedReadinessAt < DEFAULT_READINESS_CACHE_MS) {
+    return cachedReadiness;
+  }
+  try {
+    const bucket = getBucket();
+    await bucket.getFiles({ maxResults: 1, autoPaginate: false });
+    const result = {
+      mode: "gcs",
+      provider: "gcs",
+      configured: true,
+      ready: true,
+      readinessState: "ready",
+      message: "Google Cloud Storage is ready (authenticated via ADC).",
+      checkedAt: new Date(now).toISOString()
+    };
+    cachedReadiness = result;
+    cachedReadinessAt = now;
+    return result;
+  } catch (err) {
+    const { appError, readinessState } = mapGcsErrorToAppError(err, "readiness check");
+    const result = {
+      mode: "gcs",
+      provider: "gcs",
+      configured: true,
+      ready: false,
+      readinessState,
+      message: appError.message,
+      checkedAt: new Date(now).toISOString()
+    };
+    cachedReadiness = result;
+    cachedReadinessAt = now;
+    return result;
+  }
+}
+async function initializeStorageOnStartup() {
+  const readiness = await checkStorageReadiness({ force: true });
+  if (readiness.ready) {
+    logger.info("storage_initialized", {
+      mode: readiness.mode,
+      provider: readiness.provider,
+      readinessState: readiness.readinessState
+    });
+  } else {
+    logger.error("storage_readiness_failed", {
+      mode: readiness.mode,
+      provider: readiness.provider,
+      readinessState: readiness.readinessState,
+      message: readiness.message
+    });
+  }
+  return readiness;
+}
+function getStorageConfigStatus() {
+  const config = resolveStorageConfig();
+  if (config.mode === "local") {
+    return {
+      mode: "local",
+      configured: false,
+      provider: "local-storage",
+      ready: true,
+      readinessState: "ready",
+      message: "Local development storage is active.",
+      maxFileSizeBytes: MAX_FILE_SIZE_BYTES,
+      allowedMimeTypes: ALLOWED_MIME_TYPES
+    };
+  }
+  if (!config.configured) {
+    return {
+      mode: "gcs",
+      configured: false,
+      provider: "gcs",
+      ready: false,
+      readinessState: "unconfigured",
+      message: config.configError ?? "Google Cloud Storage is not configured.",
+      maxFileSizeBytes: MAX_FILE_SIZE_BYTES,
+      allowedMimeTypes: ALLOWED_MIME_TYPES
+    };
+  }
+  const ready = cachedReadiness?.mode === "gcs" ? cachedReadiness.ready : false;
+  const readinessState = cachedReadiness?.mode === "gcs" ? cachedReadiness.readinessState : "unavailable";
+  const message = cachedReadiness?.mode === "gcs" ? cachedReadiness.message : "Google Cloud Storage readiness has not been verified yet.";
+  return {
+    mode: "gcs",
+    configured: true,
+    provider: "gcs",
+    ready,
+    readinessState,
+    message,
+    maxFileSizeBytes: MAX_FILE_SIZE_BYTES,
+    allowedMimeTypes: ALLOWED_MIME_TYPES
+  };
+}
+function assertValidStorageKey(storageKey) {
+  const trimmed = storageKey.trim();
+  if (!trimmed || trimmed.startsWith("/") || trimmed.startsWith("\\") || trimmed.includes("..") || trimmed.includes("\\") || trimmed.includes("\0") || !/^users\/\d+\/[a-zA-Z0-9._-]+$/.test(trimmed)) {
+    throw badRequest("Invalid storage key.");
+  }
+  return trimmed;
+}
+function resolveLocalPath(storageKey) {
+  const safeKey = assertValidStorageKey(storageKey);
+  const fullPath = path2.resolve(LOCAL_UPLOAD_ROOT, safeKey);
+  const rootPrefix = LOCAL_UPLOAD_ROOT.endsWith(path2.sep) ? LOCAL_UPLOAD_ROOT : `${LOCAL_UPLOAD_ROOT}${path2.sep}`;
+  if (!fullPath.startsWith(rootPrefix)) {
+    throw badRequest("Invalid file storage path.");
+  }
+  return fullPath;
+}
+function sanitizeHeaderFilename(rawName) {
+  const stripped = rawName.replace(/[\r\n\0"\\/]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
+  return stripped || "download";
+}
+function buildContentDisposition(originalName) {
+  const clean = sanitizeHeaderFilename(originalName);
+  const asciiFallback = clean.replace(/[^\x20-\x7e]/g, "_").replace(/"/g, "_") || "download";
+  const encoded = encodeURIComponent(clean).replace(
+    /['()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
+}
+async function uploadStorageObject(params) {
+  const safeKey = assertValidStorageKey(params.storageKey);
+  const targetProvider = params.providerOverride ?? getActiveStorageProvider();
+  if (targetProvider === "gcs") {
+    try {
+      const bucket = getBucket();
+      const file = bucket.file(safeKey);
+      await file.save(params.buffer, {
+        resumable: false,
+        validation: "crc32c",
+        metadata: {
+          contentType: params.mimeType,
+          contentDisposition: buildContentDisposition(params.originalName),
+          cacheControl: "private, max-age=0, no-transform",
+          metadata: {
+            originalName: sanitizeHeaderFilename(params.originalName)
+          }
+        }
+      });
+      return { provider: "gcs" };
+    } catch (err) {
+      const { appError } = mapGcsErrorToAppError(err, "file upload");
+      logger.error("gcs_upload_failed", {
+        code: appError.code,
+        provider: "gcs"
+      });
+      throw appError;
+    }
+  }
+  const diskPath = resolveLocalPath(safeKey);
+  await fs2.mkdir(path2.dirname(diskPath), { recursive: true });
+  await fs2.writeFile(diskPath, params.buffer);
+  return { provider: "local-storage" };
+}
+async function downloadStorageObject(params) {
+  const safeKey = assertValidStorageKey(params.storageKey);
+  if (params.provider === "gcs") {
+    try {
+      const bucket = getBucket();
+      const [buffer] = await bucket.file(safeKey).download();
+      return buffer;
+    } catch (err) {
+      const code = typeof err === "object" && err !== null && "code" in err ? Number(err.code) : void 0;
+      const lowerMsg = err instanceof Error ? err.message.toLowerCase() : "";
+      if (code === 404 && !lowerMsg.includes("bucket")) {
+        return null;
+      }
+      const { appError } = mapGcsErrorToAppError(err, "file download");
+      logger.error("gcs_download_failed", {
+        code: appError.code,
+        provider: "gcs"
+      });
+      throw appError;
+    }
+  }
+  if (params.provider === "local-storage" || params.provider === "gcs-staged") {
+    const diskPath = resolveLocalPath(safeKey);
+    try {
+      return await fs2.readFile(diskPath);
+    } catch (err) {
+      const code = typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
+      if (code === "ENOENT") return null;
+      throw err;
+    }
+  }
+  return null;
+}
+async function deleteStorageObject(params) {
+  let safeKey;
+  try {
+    safeKey = assertValidStorageKey(params.storageKey);
+  } catch {
+    return;
+  }
+  if (params.provider === "gcs") {
+    try {
+      const bucket = getBucket();
+      await bucket.file(safeKey).delete({ ignoreNotFound: true });
+    } catch (err) {
+      const { appError } = mapGcsErrorToAppError(err, "file deletion");
+      logger.warn("gcs_delete_failed", {
+        provider: "gcs",
+        code: appError.code
+      });
+    }
+    return;
+  }
+  if (params.provider === "local-storage" || params.provider === "gcs-staged") {
+    const diskPath = resolveLocalPath(safeKey);
+    await fs2.unlink(diskPath).catch(() => void 0);
+  }
+}
+async function generateSignedDownloadUrl(params) {
+  let bucket;
+  try {
+    bucket = getBucket();
+  } catch {
+    return null;
+  }
+  const safeKey = assertValidStorageKey(params.storageKey);
+  const expiresInSeconds = Math.max(60, Math.min(3600, params.expiresInSeconds ?? 900));
+  const expires = Date.now() + expiresInSeconds * 1e3;
+  try {
+    const [url] = await bucket.file(safeKey).getSignedUrl({
+      version: "v4",
+      action: "read",
+      expires,
+      responseDisposition: buildContentDisposition(params.originalName)
+    });
+    return { url, expiresInSeconds };
+  } catch (err) {
+    const { appError } = mapGcsErrorToAppError(err, "signed URL generation");
+    logger.debug("gcs_signed_url_unavailable", {
+      code: appError.code
+    });
+    return null;
+  }
+}
+
+// server/services/fileService.ts
+init_projectService();
+var EXTENSION_TO_MIME = {
+  ".pdf": "application/pdf",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".txt": "text/plain",
+  ".md": "text/markdown",
+  ".csv": "text/csv",
+  ".json": "application/json",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp"
+};
 function sanitizeExtension(originalName) {
   const parts = originalName.split(".");
   if (parts.length < 2) return "";
   const ext = parts[parts.length - 1].toLowerCase().replace(/[^a-z0-9]/g, "");
   return ext.length > 0 && ext.length <= 12 ? `.${ext}` : "";
+}
+function sanitizeOriginalFilename(raw) {
+  const base = path3.basename(raw.replace(/\\/g, "/")).trim();
+  const cleaned = base.replace(/[\r\n\0]+/g, "").slice(0, 255);
+  return cleaned || "uploaded-file";
+}
+function resolveValidatedMimeType(rawMime, originalName) {
+  const normalized = rawMime.split(";")[0].trim().toLowerCase();
+  if (ALLOWED_MIME_SET.has(normalized)) {
+    return normalized;
+  }
+  const ext = sanitizeExtension(originalName);
+  const inferred = EXTENSION_TO_MIME[ext];
+  if (inferred && ALLOWED_MIME_SET.has(inferred)) {
+    return inferred;
+  }
+  throw badRequest("Unsupported file type.");
 }
 async function listFiles(ownerId, options) {
   if (options.projectId !== void 0) {
@@ -9084,12 +9603,21 @@ async function listFiles(ownerId, options) {
     handleDbError("fileService.listFiles", err);
   }
 }
+async function getOwnedFileById(fileId, ownerId) {
+  try {
+    const [file] = await db.select().from(schema_exports.files).where(and10(eq11(schema_exports.files.id, fileId), eq11(schema_exports.files.ownerId, ownerId))).limit(1);
+    if (!file) throw notFound("File record not found.");
+    return file;
+  } catch (err) {
+    handleDbError("fileService.getOwnedFileById", err);
+  }
+}
 async function createFileMetadata(ownerId, input) {
   if (input.projectId !== void 0 && input.projectId !== null) {
     await assertProjectOwner(input.projectId, ownerId);
   }
   const storageKey = `users/${ownerId}/${crypto2.randomUUID()}${sanitizeExtension(input.originalName)}`;
-  const storageProvider = process.env["GCS_BUCKET_NAME"] ? "gcs" : "gcs-pending";
+  const storageProvider = getActiveStorageProvider();
   try {
     const [created] = await db.insert(schema_exports.files).values({
       ownerId,
@@ -9107,16 +9635,97 @@ async function createFileMetadata(ownerId, input) {
     handleDbError("fileService.createFileMetadata", err);
   }
 }
-async function deleteFileMetadata(fileId, ownerId) {
-  try {
-    const deleted = await db.delete(schema_exports.files).where(and10(eq11(schema_exports.files.id, fileId), eq11(schema_exports.files.ownerId, ownerId))).returning({ id: schema_exports.files.id });
-    if (deleted.length === 0) throw notFound("File record not found.");
-  } catch (err) {
-    handleDbError("fileService.deleteFileMetadata", err);
+async function uploadFile(input) {
+  if (input.projectId !== void 0 && input.projectId !== null) {
+    await assertProjectOwner(input.projectId, input.ownerId);
   }
+  if (!input.buffer || input.buffer.byteLength === 0) {
+    throw badRequest("Uploaded file is empty.");
+  }
+  if (input.buffer.byteLength > MAX_FILE_SIZE_BYTES) {
+    throw badRequest("Uploaded file exceeds the 25 MB size limit.");
+  }
+  const originalName = sanitizeOriginalFilename(input.originalName);
+  const mimeType = resolveValidatedMimeType(input.mimeType, originalName);
+  const storageKey = `users/${input.ownerId}/${crypto2.randomUUID()}${sanitizeExtension(originalName)}`;
+  const { provider } = await uploadStorageObject({
+    storageKey,
+    buffer: input.buffer,
+    mimeType,
+    originalName
+  });
+  try {
+    const [created] = await db.insert(schema_exports.files).values({
+      ownerId: input.ownerId,
+      projectId: input.projectId ?? null,
+      originalName,
+      mimeType,
+      sizeBytes: input.buffer.byteLength,
+      storageKey,
+      storageProvider: provider,
+      visibility: input.visibility ?? "private"
+    }).returning();
+    if (!created) throw new Error("File record creation returned no row.");
+    return created;
+  } catch (err) {
+    await deleteStorageObject({ storageKey, provider }).catch(() => void 0);
+    handleDbError("fileService.uploadFile", err);
+  }
+}
+async function downloadOwnedFile(fileId, ownerId) {
+  const file = await getOwnedFileById(fileId, ownerId);
+  const buffer = await downloadStorageObject({
+    storageKey: file.storageKey,
+    provider: file.storageProvider
+  });
+  if (!buffer) {
+    throw notFound("File content is unavailable for this record.");
+  }
+  return { file, buffer };
+}
+async function getOwnedFileSignedUrl(fileId, ownerId) {
+  const file = await getOwnedFileById(fileId, ownerId);
+  if (file.storageProvider === "gcs") {
+    const signed = await generateSignedDownloadUrl({
+      storageKey: file.storageKey,
+      originalName: file.originalName
+    });
+    if (signed) {
+      return {
+        url: signed.url,
+        provider: "gcs",
+        expiresInSeconds: signed.expiresInSeconds
+      };
+    }
+  }
+  return {
+    url: `/api/v1/files/${file.id}/download`,
+    provider: "stream",
+    expiresInSeconds: null
+  };
+}
+async function deleteFileMetadata(fileId, ownerId) {
+  const deleted = await (async () => {
+    try {
+      const rows = await db.delete(schema_exports.files).where(and10(eq11(schema_exports.files.id, fileId), eq11(schema_exports.files.ownerId, ownerId))).returning();
+      return rows[0] ?? null;
+    } catch (err) {
+      handleDbError("fileService.deleteFileMetadata", err);
+    }
+  })();
+  if (!deleted) throw notFound("File record not found.");
+  await deleteStorageObject({
+    storageKey: deleted.storageKey,
+    provider: deleted.storageProvider
+  });
 }
 
 // server/controllers/fileController.ts
+init_errors();
+async function status2(_req, res) {
+  await checkStorageReadiness();
+  res.status(200).json({ storage: getStorageConfigStatus() });
+}
 async function list2(req, res) {
   const ownerId = getRequiredUserId(req);
   const query = res.locals["query"] ?? {};
@@ -9131,6 +9740,43 @@ async function create2(req, res) {
   const file = await createFileMetadata(ownerId, req.body);
   res.status(201).json({ file });
 }
+async function upload(req, res) {
+  const ownerId = getRequiredUserId(req);
+  const uploaded = req.file;
+  if (!uploaded) {
+    throw badRequest('Please attach a file using the "file" field.');
+  }
+  const parsedFields = uploadFileFieldsSchema.safeParse(req.body ?? {});
+  if (!parsedFields.success) {
+    throw badRequest("Invalid file upload fields.", parsedFields.error.flatten());
+  }
+  const file = await uploadFile({
+    ownerId,
+    projectId: parsedFields.data.projectId ?? null,
+    originalName: uploaded.originalname,
+    mimeType: uploaded.mimetype,
+    buffer: uploaded.buffer,
+    visibility: parsedFields.data.visibility
+  });
+  res.status(201).json({ file });
+}
+async function download(req, res) {
+  const ownerId = getRequiredUserId(req);
+  const id = Number(req.params["id"]);
+  const { file, buffer } = await downloadOwnedFile(id, ownerId);
+  res.setHeader("Content-Type", file.mimeType);
+  res.setHeader("Content-Disposition", buildContentDisposition(file.originalName));
+  res.setHeader("Content-Length", String(buffer.byteLength));
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Cache-Control", "private, no-store");
+  res.status(200).send(buffer);
+}
+async function signedUrl(req, res) {
+  const ownerId = getRequiredUserId(req);
+  const id = Number(req.params["id"]);
+  const result = await getOwnedFileSignedUrl(id, ownerId);
+  res.status(200).json(result);
+}
 async function remove(req, res) {
   const ownerId = getRequiredUserId(req);
   const id = Number(req.params["id"]);
@@ -9138,45 +9784,57 @@ async function remove(req, res) {
   res.status(204).end();
 }
 
-// server/validators/files.ts
-import { z as z10 } from "zod";
-var ALLOWED_MIME_TYPES = [
-  "application/pdf",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  "text/plain",
-  "text/markdown",
-  "text/csv",
-  "application/json",
-  "image/png",
-  "image/jpeg",
-  "image/webp"
-];
-var MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024;
-var createFileMetadataSchema = z10.object({
-  projectId: z10.number().int().positive().nullable().optional(),
-  originalName: z10.string().trim().min(1, "File name is required.").max(255).refine((name) => !name.includes("..") && !name.includes("/") && !name.includes("\\"), {
-    message: "File name must not contain path separators."
-  }),
-  mimeType: z10.enum(ALLOWED_MIME_TYPES),
-  sizeBytes: z10.number().int().min(1).max(MAX_FILE_SIZE_BYTES),
-  visibility: z10.enum(["private", "project"]).optional()
-}).strict();
-var listFilesQuerySchema = z10.object({
-  projectId: z10.coerce.number().int().positive().optional(),
-  limit: z10.coerce.number().int().min(1).max(100).default(50)
-});
-
 // server/routes/fileRoutes.ts
+init_errors();
+var uploadMiddleware = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: MAX_FILE_SIZE_BYTES,
+    files: 1
+  }
+});
+function handleSingleFileUpload(req, res, next) {
+  uploadMiddleware.single("file")(req, res, (err) => {
+    if (!err) {
+      next();
+      return;
+    }
+    if (err instanceof multer.MulterError) {
+      if (err.code === "LIMIT_FILE_SIZE") {
+        next(new AppError(413, "PAYLOAD_TOO_LARGE", "File exceeds the 25 MB maximum upload size."));
+        return;
+      }
+      next(badRequest("Invalid file upload request."));
+      return;
+    }
+    next(err);
+  });
+}
 var fileRouter = Router6();
 fileRouter.use(...authenticate, fileGeneralRateLimit);
+fileRouter.get("/status", asyncHandler(status2));
 fileRouter.get("/", validateQuery(listFilesQuerySchema), asyncHandler(list2));
 fileRouter.post(
   "/",
   fileUploadRateLimit,
   validateBody(createFileMetadataSchema),
   asyncHandler(create2)
+);
+fileRouter.post(
+  "/upload",
+  fileUploadRateLimit,
+  handleSingleFileUpload,
+  asyncHandler(upload)
+);
+fileRouter.get(
+  "/:id/download",
+  validateParams(idParamSchema),
+  asyncHandler(download)
+);
+fileRouter.get(
+  "/:id/signed-url",
+  validateParams(idParamSchema),
+  asyncHandler(signedUrl)
 );
 fileRouter.delete("/:id", validateParams(idParamSchema), asyncHandler(remove));
 
@@ -10381,13 +11039,13 @@ function computeProgressPercent(mod, completedStages, checklistState) {
   ).length;
   const doneChecks = Object.values(checklistState).filter(Boolean).length;
   const percent = totalUnits <= 0 ? 0 : Math.min(100, Math.round((doneStages + doneChecks) / totalUnits * 100));
-  let status2 = "not-started";
+  let status3 = "not-started";
   if (percent >= 100 || doneStages >= COACHING_CYCLE.length) {
-    status2 = "completed";
+    status3 = "completed";
   } else if (percent > 0 || doneStages > 0 || doneChecks > 0) {
-    status2 = "in-progress";
+    status3 = "in-progress";
   }
-  return { percent, status: status2 };
+  return { percent, status: status3 };
 }
 async function listEnrichedPresenceModules(pathway) {
   await ensurePresenceModulesSeeded();
@@ -10589,8 +11247,8 @@ async function savePresenceModuleProgress(userId, moduleKey, input) {
     const nextNotes = input.practiceNotes ?? existing?.practiceNotes ?? "";
     const nextFeedback = input.feedbackNote ?? existing?.feedbackNote ?? "";
     const nextGoal = input.improvementGoal ?? existing?.improvementGoal ?? "";
-    const { percent, status: status2 } = computeProgressPercent(mod, uniqueStages, nextChecklist);
-    const effectiveStatus = status2 === "not-started" && (nextNotes.trim() || nextGoal.trim()) ? "in-progress" : status2;
+    const { percent, status: status3 } = computeProgressPercent(mod, uniqueStages, nextChecklist);
+    const effectiveStatus = status3 === "not-started" && (nextNotes.trim() || nextGoal.trim()) ? "in-progress" : status3;
     const [savedDetail] = await db.insert(schema_exports.userProgress).values({
       ownerId: userId,
       projectId: null,
@@ -12789,17 +13447,17 @@ async function syncWorkspaceStages(projectId, ownerId, input) {
       for (const checkKey of WORKSPACE_QUALITY_KEYS) {
         const checked = Boolean(input.stages.quality.checks[checkKey]);
         const categoryKey = `workspace.${checkKey}`;
-        const status2 = checked ? "meets-standard" : "not-reviewed";
+        const status3 = checked ? "meets-standard" : "not-reviewed";
         await tx.insert(schema_exports.qualityReviews).values({
           projectId,
           ownerId,
           categoryKey,
-          status: status2,
+          status: status3,
           evidenceNotes: notes
         }).onConflictDoUpdate({
           target: [schema_exports.qualityReviews.projectId, schema_exports.qualityReviews.categoryKey],
           set: {
-            status: status2,
+            status: status3,
             evidenceNotes: notes,
             updatedAt: /* @__PURE__ */ new Date()
           }
@@ -13644,10 +14302,10 @@ init_projectService();
 init_client();
 init_errors();
 import crypto3 from "node:crypto";
-import fs2 from "node:fs/promises";
-import path2 from "node:path";
+import fs3 from "node:fs/promises";
+import path4 from "node:path";
 import { and as and25, eq as eq26 } from "drizzle-orm";
-var STORAGE_ROOT = path2.resolve(process.cwd(), "storage", "resources");
+var STORAGE_ROOT = path4.resolve(process.cwd(), "storage", "resources");
 var FORMAT_META = {
   md: { ext: "md", mimeType: "text/markdown; charset=utf-8" },
   txt: { ext: "txt", mimeType: "text/plain; charset=utf-8" },
@@ -13658,8 +14316,8 @@ function sanitizeFilenameBase(raw) {
   return cleaned || "wismu-resource";
 }
 function assertContainedPath(targetPath) {
-  const resolved = path2.resolve(targetPath);
-  const rootWithSep = STORAGE_ROOT.endsWith(path2.sep) ? STORAGE_ROOT : `${STORAGE_ROOT}${path2.sep}`;
+  const resolved = path4.resolve(targetPath);
+  const rootWithSep = STORAGE_ROOT.endsWith(path4.sep) ? STORAGE_ROOT : `${STORAGE_ROOT}${path4.sep}`;
   if (!resolved.startsWith(rootWithSep)) {
     throw badRequest("Invalid file storage path.");
   }
@@ -13668,20 +14326,36 @@ function assertContainedPath(targetPath) {
 async function storeGeneratedResourceFile(params) {
   const format = params.format ?? "md";
   const meta = FORMAT_META[format];
-  const ownerDir = assertContainedPath(path2.join(STORAGE_ROOT, String(params.ownerId)));
-  await fs2.mkdir(ownerDir, { recursive: true });
   const fileIdToken = crypto3.randomUUID();
   const baseName = sanitizeFilenameBase(params.title);
-  const storageKey = `users/${params.ownerId}/${fileIdToken}-${baseName}.${meta.ext}`;
-  const diskPath = assertContainedPath(path2.join(ownerDir, `${fileIdToken}.${meta.ext}`));
+  const originalName = `${baseName}.${meta.ext}`;
   const payloadBuffer = Buffer.from(params.content, "utf8");
-  await fs2.writeFile(diskPath, payloadBuffer);
-  const storageProvider = process.env["GCS_BUCKET_NAME"] ? "gcs-staged" : "local-storage";
+  let storageKey;
+  let storageProvider;
+  let localDiskPath = null;
+  if (getActiveStorageProvider() === "gcs") {
+    storageKey = `users/${params.ownerId}/${fileIdToken}.${meta.ext}`;
+    const uploaded = await uploadStorageObject({
+      storageKey,
+      buffer: payloadBuffer,
+      mimeType: meta.mimeType,
+      originalName,
+      providerOverride: "gcs"
+    });
+    storageProvider = uploaded.provider;
+  } else {
+    const ownerDir = assertContainedPath(path4.join(STORAGE_ROOT, String(params.ownerId)));
+    await fs3.mkdir(ownerDir, { recursive: true });
+    storageKey = `users/${params.ownerId}/${fileIdToken}-${baseName}.${meta.ext}`;
+    localDiskPath = assertContainedPath(path4.join(ownerDir, `${fileIdToken}.${meta.ext}`));
+    await fs3.writeFile(localDiskPath, payloadBuffer);
+    storageProvider = "local-storage";
+  }
   try {
     const [fileRecord] = await db.insert(schema_exports.files).values({
       ownerId: params.ownerId,
       projectId: params.projectId,
-      originalName: `${baseName}.${meta.ext}`,
+      originalName,
       mimeType: meta.mimeType,
       sizeBytes: payloadBuffer.byteLength,
       storageKey,
@@ -13694,7 +14368,11 @@ async function storeGeneratedResourceFile(params) {
       filePath: storageKey
     };
   } catch (err) {
-    await fs2.unlink(diskPath).catch(() => void 0);
+    if (localDiskPath) {
+      await fs3.unlink(localDiskPath).catch(() => void 0);
+    } else if (storageProvider === "gcs") {
+      await deleteStorageObject({ storageKey, provider: "gcs" }).catch(() => void 0);
+    }
     handleDbError("resourceStorageService.storeGeneratedResourceFile", err);
   }
 }
@@ -14384,8 +15062,9 @@ function createApp() {
 // server.ts
 init_logger();
 var __filename = fileURLToPath(import.meta.url);
-var __dirname = path3.dirname(__filename);
+var __dirname = path5.dirname(__filename);
 async function startServer() {
+  await initializeStorageOnStartup();
   const app = createApp();
   const isProd = process.env["NODE_ENV"] === "production";
   const port = Number(process.env["PORT"] || 3e3);
@@ -14397,10 +15076,10 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path3.resolve(__dirname, "dist");
+    const distPath = path5.resolve(__dirname, "dist");
     app.use(express2.static(distPath));
     app.get("*", (_req, res) => {
-      res.sendFile(path3.join(distPath, "index.html"));
+      res.sendFile(path5.join(distPath, "index.html"));
     });
   }
   app.use(errorHandler);

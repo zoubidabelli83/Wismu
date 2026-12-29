@@ -1401,3 +1401,68 @@ export const documentsApi = {
       `wismu-qa-report-${projectId}.${format}`,
     ),
 };
+
+export interface FileRecord {
+  id: number;
+  ownerId: number;
+  projectId: number | null;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  storageKey: string;
+  storageProvider: string;
+  visibility: string;
+  createdAt: string;
+}
+
+export interface StorageStatusResponse {
+  mode?: 'local' | 'gcs';
+  configured: boolean;
+  provider: 'gcs' | 'local-storage';
+  ready?: boolean;
+  readinessState?:
+    | 'ready'
+    | 'unconfigured'
+    | 'auth-unavailable'
+    | 'access-denied'
+    | 'bucket-not-found'
+    | 'unavailable';
+  message?: string;
+  maxFileSizeBytes: number;
+  allowedMimeTypes: string[];
+}
+
+export const filesApi = {
+  status: () => apiClient.get<{ storage: StorageStatusResponse }>('/api/v1/files/status'),
+  list: (params?: { projectId?: number; limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.projectId !== undefined) qs.set('projectId', String(params.projectId));
+    if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiClient.get<{ files: FileRecord[] }>(`/api/v1/files${suffix}`);
+  },
+  upload: (
+    file: File,
+    options?: { projectId?: number | null; visibility?: 'private' | 'project' },
+  ) => {
+    const form = new FormData();
+    form.append('file', file);
+    if (options?.projectId !== undefined && options.projectId !== null) {
+      form.append('projectId', String(options.projectId));
+    }
+    if (options?.visibility) {
+      form.append('visibility', options.visibility);
+    }
+    return apiClient.post<{ file: FileRecord }>('/api/v1/files/upload', form, {
+      timeoutMs: 60000,
+    });
+  },
+  download: (id: number, fallbackFilename: string) =>
+    apiDownload(`/api/v1/files/${id}/download`, fallbackFilename),
+  getSignedUrl: (id: number) =>
+    apiClient.get<{ url: string; provider: 'gcs' | 'stream'; expiresInSeconds: number | null }>(
+      `/api/v1/files/${id}/signed-url`,
+    ),
+  remove: (id: number) => apiClient.delete<void>(`/api/v1/files/${id}`),
+};
+

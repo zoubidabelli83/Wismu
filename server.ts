@@ -4,12 +4,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './server/index.ts';
 import { errorHandler } from './server/middleware/errorHandler.ts';
+import { initializeStorageOnStartup } from './server/services/gcsStorageService.ts';
 import { logger } from './server/utils/logger.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 async function startServer(): Promise<void> {
+  await initializeStorageOnStartup();
   const app = createApp();
   const isProd = process.env['NODE_ENV'] === 'production';
   const port = Number(process.env['PORT'] || 3000);

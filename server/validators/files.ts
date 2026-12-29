@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-const ALLOWED_MIME_TYPES = [
+export const ALLOWED_MIME_TYPES = [
   'application/pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation',
@@ -14,7 +14,9 @@ const ALLOWED_MIME_TYPES = [
   'image/webp',
 ] as const;
 
-export const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB metadata cap
+export const ALLOWED_MIME_SET = new Set<string>(ALLOWED_MIME_TYPES);
+
+export const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB cap
 
 export const createFileMetadataSchema = z
   .object({
@@ -29,6 +31,16 @@ export const createFileMetadataSchema = z
       }),
     mimeType: z.enum(ALLOWED_MIME_TYPES),
     sizeBytes: z.number().int().min(1).max(MAX_FILE_SIZE_BYTES),
+    visibility: z.enum(['private', 'project']).optional(),
+  })
+  .strict();
+
+export const uploadFileFieldsSchema = z
+  .object({
+    projectId: z.preprocess(
+      (val) => (val === '' || val === null || val === undefined ? undefined : val),
+      z.coerce.number().int().positive().optional(),
+    ),
     visibility: z.enum(['private', 'project']).optional(),
   })
   .strict();

@@ -4,17 +4,21 @@ import {
   Bookmark,
   BookOpen,
   Check,
+  Cloud,
   Copy,
   Download,
   FileText,
   FolderOpen,
+  HardDrive,
   Library,
   Loader2,
   RefreshCw,
   Search,
   Sparkles,
+  Trash2,
+  Upload,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { pickText } from '../components/studios/studioHelpers.ts';
 import {
   Alert,
@@ -48,16 +52,19 @@ import {
 import { ROUTE_PATHS } from '../hooks/useHashRouter.ts';
 import {
   documentsApi,
+  filesApi,
   projectsApi,
   resourcesApi,
   resourceStudioApi,
   type DocumentExportFormat,
+  type FileRecord,
   type ProjectRecord,
   type ResourceRecord,
+  type StorageStatusResponse,
 } from '../services/api/wismuApi.ts';
 import type { Language, RouteId } from '../types/navigation.ts';
 
-type LibraryTab = 'frameworks' | 'resources' | 'templates' | 'bookmarks';
+type LibraryTab = 'frameworks' | 'resources' | 'files' | 'templates' | 'bookmarks';
 
 interface SavedLibraryResource extends ResourceRecord {
   projectTitle: string;
@@ -102,6 +109,26 @@ function formatShortDate(iso: string, language: Language): string {
   }
 }
 
+const ACCEPTED_UPLOAD_EXTENSIONS =
+  '.pdf,.docx,.pptx,.xlsx,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp';
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function fileExtensionLabel(filename: string, mimeType: string): string {
+  const parts = filename.split('.');
+  if (parts.length > 1) {
+    const ext = parts[parts.length - 1].trim().toUpperCase();
+    if (ext && ext.length <= 6) return ext;
+  }
+  const sub = mimeType.split('/')[1] ?? 'FILE';
+  return sub.slice(0, 6).toUpperCase();
+}
+
 interface KnowledgeLibraryPageProps {
   onNavigate: (route: RouteId) => void;
 }
@@ -125,6 +152,20 @@ export function KnowledgeLibraryPage({ onNavigate }: KnowledgeLibraryPageProps) 
   const [resourceLangFilter, setResourceLangFilter] = useState<'all' | Language>('all');
   const [exportingKey, setExportingKey] = useState<string | null>(null);
   const [exportError, setExportError] = useState('');
+
+  // Uploaded files backed by GCS / local fallback storage
+  const [storageStatus, setStorageStatus] = useState<StorageStatusResponse | null>(null);
+  const [uploadedFiles, setUploadedFiles] = useState<FileRecord[]>([]);
+  const [loadingFiles, setLoadingFiles] = useState(false);
+  const [filesLoaded, setFilesLoaded] = useState(false);
+  const [filesError, setFilesError] = useState('');
+  const [fileProjectFilter, setFileProjectFilter] = useState<string>('all');
+  const [uploadProjectId, setUploadProjectId] = useState<string>('');
+  const [selectedUploadFile, setSelectedUploadFile] = useState<File | null>(null);
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const [fileActionBusyId, setFileActionBusyId] = useState<number | null>(null);
+  const [uploadSuccessMsg, setUploadSuccessMsg] = useState('');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Detail / preview modals & copy feedback
   const [selectedEntry, setSelectedEntry] = useState<KnowledgeEntry | null>(null);
@@ -176,11 +217,145 @@ export function KnowledgeLibraryPage({ onNavigate }: KnowledgeLibraryPageProps) 
     }
   }, [language]);
 
+  const loadUploadedFiles = useCallback(async () => {
+    setLoadingFiles(true);
+    setFilesError('');
+    try {
+      const [statusRes, listRes] = await Promise.all([
+        filesApi.status(),
+        filesApi.list({ limit: 100 }),
+      ]);
+      setStorageStatus(statusRes.storage);
+      setUploadedFiles(listRes.files);
+      setFilesLoaded(true);
+    } catch (err) {
+      setFilesError(
+        err instanceof Error
+          ? err.message
+          : pickText(language, {
+              en: 'Unable to load uploaded files.',
+              fr: 'Impossible de charger les fichiers importés.',
+              ar: 'تعذّر تحميل الملفات المرفوعة.',
+            }),
+      );
+    } finally {
+      setLoadingFiles(false);
+    }
+  }, [language]);
+
   useEffect(() => {
     if (!resourcesLoaded && !loadingResources) {
       void loadSavedResources();
     }
   }, [resourcesLoaded, loadingResources, loadSavedResources]);
+
+  useEffect(() => {
+    if (!filesLoaded && !loadingFiles) {
+      void loadUploadedFiles();
+    }
+  }, [filesLoaded, loadingFiles, loadUploadedFiles]);
+
+  const handleUploadFile = async () => {
+    if (!selectedUploadFile) return;
+    const maxBytes = storageStatus?.maxFileSizeBytes ?? MAX_UPLOAD_BYTES;
+    if (selectedUploadFile.size === 0) {
+      setFilesError(
+        pickText(language, {
+          en: 'The selected file is empty.',
+          fr: 'Le fichier sélectionné est vide.',
+          ar: 'الملف المحدد فارغ.',
+        }),
+      );
+      return;
+    }
+    if (selectedUploadFile.size > maxBytes) {
+      setFilesError(
+        pickText(language, {
+          en: `File exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB upload limit.`,
+          fr: `Le fichier dépasse la limite de ${Math.round(maxBytes / (1024 * 1024))} Mo.`,
+          ar: `يتجاوز الملف الحد الأقصى (${Math.round(maxBytes / (1024 * 1024))} ميجابايت).`,
+        }),
+      );
+      return;
+    }
+
+    setUploadingFile(true);
+    setFilesError('');
+    setUploadSuccessMsg('');
+    try {
+      const parsedProjectId = uploadProjectId ? Number(uploadProjectId) : null;
+      const res = await filesApi.upload(selectedUploadFile, {
+        projectId: Number.isFinite(parsedProjectId) ? parsedProjectId : null,
+        visibility: parsedProjectId ? 'project' : 'private',
+      });
+      setUploadedFiles((prev) => [res.file, ...prev]);
+      setSelectedUploadFile(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+      setUploadSuccessMsg(
+        pickText(language, {
+          en: `Uploaded "${res.file.originalName}" successfully.`,
+          fr: `Fichier « ${res.file.originalName} » importé avec succès.`,
+          ar: `تم رفع "${res.file.originalName}" بنجاح.`,
+        }),
+      );
+    } catch (err) {
+      setFilesError(
+        err instanceof Error
+          ? err.message
+          : pickText(language, {
+              en: 'File upload failed. Please try again.',
+              fr: 'Échec de l’import du fichier.',
+              ar: 'فشل رفع الملف. يُرجى المحاولة مرة أخرى.',
+            }),
+      );
+    } finally {
+      setUploadingFile(false);
+    }
+  };
+
+  const handleDownloadFile = async (file: FileRecord) => {
+    setFileActionBusyId(file.id);
+    setFilesError('');
+    try {
+      await filesApi.download(file.id, file.originalName);
+    } catch (err) {
+      setFilesError(
+        err instanceof Error
+          ? err.message
+          : pickText(language, {
+              en: 'Unable to download this file.',
+              fr: 'Impossible de télécharger ce fichier.',
+              ar: 'تعذّر تنزيل هذا الملف.',
+            }),
+      );
+    } finally {
+      setFileActionBusyId(null);
+    }
+  };
+
+  const handleDeleteFile = async (file: FileRecord) => {
+    setFileActionBusyId(file.id);
+    setFilesError('');
+    setUploadSuccessMsg('');
+    try {
+      await filesApi.remove(file.id);
+      setUploadedFiles((prev) => prev.filter((item) => item.id !== file.id));
+    } catch (err) {
+      setFilesError(
+        err instanceof Error
+          ? err.message
+          : pickText(language, {
+              en: 'Unable to delete this file.',
+              fr: 'Impossible de supprimer ce fichier.',
+              ar: 'تعذّر حذف هذا الملف.',
+            }),
+      );
+    } finally {
+      setFileActionBusyId(null);
+    }
+  };
 
   const toggleBookmark = (key: string) => {
     setBookmarks((prev) =>
@@ -294,6 +469,35 @@ export function KnowledgeLibraryPage({ onNavigate }: KnowledgeLibraryPageProps) 
     });
   }, [savedResources, resourceProjectFilter, resourceLangFilter, normalizedQuery]);
 
+  const projectTitleMap = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const proj of projects) {
+      map.set(proj.id, proj.title);
+    }
+    return map;
+  }, [projects]);
+
+  const filteredFiles = useMemo(() => {
+    return uploadedFiles.filter((file) => {
+      if (fileProjectFilter === 'unlinked' && file.projectId !== null) {
+        return false;
+      }
+      if (
+        fileProjectFilter !== 'all' &&
+        fileProjectFilter !== 'unlinked' &&
+        String(file.projectId ?? '') !== fileProjectFilter
+      ) {
+        return false;
+      }
+      if (!normalizedQuery) return true;
+      const projTitle = file.projectId !== null ? (projectTitleMap.get(file.projectId) ?? '') : '';
+      const haystack = [file.originalName, file.mimeType, file.storageProvider, projTitle]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(normalizedQuery);
+    });
+  }, [uploadedFiles, fileProjectFilter, normalizedQuery, projectTitleMap]);
+
   const bookmarkedEntries = useMemo(
     () => KNOWLEDGE_ENTRIES.filter((entry) => bookmarks.includes(`entry:${entry.id}`)),
     [bookmarks],
@@ -327,7 +531,10 @@ export function KnowledgeLibraryPage({ onNavigate }: KnowledgeLibraryPageProps) 
           </span>
           <span aria-hidden="true">·</span>
           <Badge variant="teal">
-            {KNOWLEDGE_ENTRIES.length + KNOWLEDGE_TEMPLATES.length + savedResources.length}{' '}
+            {KNOWLEDGE_ENTRIES.length +
+              KNOWLEDGE_TEMPLATES.length +
+              savedResources.length +
+              uploadedFiles.length}{' '}
             {pickText(language, { en: 'items', fr: 'éléments', ar: 'عنصر' })}
           </Badge>
         </div>
@@ -401,6 +608,14 @@ export function KnowledgeLibraryPage({ onNavigate }: KnowledgeLibraryPageProps) 
                   fr: 'Mes ressources',
                   ar: 'مواردي المحفوظة',
                 })} (${savedResources.length})`,
+              },
+              {
+                id: 'files',
+                label: `${pickText(language, {
+                  en: 'Uploaded Files',
+                  fr: 'Fichiers importés',
+                  ar: 'الملفات المرفوعة',
+                })} (${uploadedFiles.length})`,
               },
               {
                 id: 'templates',
@@ -812,6 +1027,332 @@ export function KnowledgeLibraryPage({ onNavigate }: KnowledgeLibraryPageProps) 
                   </CardFooter>
                 </Card>
               ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'files' && (
+        <div className="space-y-4">
+          {/* Storage Provider Status & Upload Form */}
+          <Card>
+            <CardContent className="p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {storageStatus?.mode === 'gcs' && storageStatus.ready ? (
+                    <Badge variant="success">
+                      <Cloud className="h-3.5 w-3.5 me-1.5 inline" aria-hidden="true" />
+                      {pickText(language, {
+                        en: 'Google Cloud Storage ready',
+                        fr: 'Google Cloud Storage prêt',
+                        ar: 'تخزين Google Cloud Storage جاهز',
+                      })}
+                    </Badge>
+                  ) : storageStatus?.mode === 'gcs' ? (
+                    <Badge variant="error">
+                      <Cloud className="h-3.5 w-3.5 me-1.5 inline" aria-hidden="true" />
+                      {pickText(language, {
+                        en: 'Google Cloud Storage unavailable',
+                        fr: 'Google Cloud Storage indisponible',
+                        ar: 'تخزين Google Cloud Storage غير متاح',
+                      })}
+                    </Badge>
+                  ) : (
+                    <Badge variant="warning">
+                      <HardDrive className="h-3.5 w-3.5 me-1.5 inline" aria-hidden="true" />
+                      {pickText(language, {
+                        en: 'Local development storage active',
+                        fr: 'Stockage local de développement actif',
+                        ar: 'التخزين المحلي للتطوير نشط',
+                      })}
+                    </Badge>
+                  )}
+                  <span className="text-xs text-[var(--text-muted)]">
+                    {storageStatus?.mode === 'gcs' && storageStatus.ready
+                      ? pickText(language, {
+                          en: 'Uploaded files are stored privately in Google Cloud Storage via ADC (max 25 MB).',
+                          fr: 'Les fichiers importés sont stockés de manière privée dans Google Cloud Storage via ADC (max 25 Mo).',
+                          ar: 'تُحفظ الملفات المرفوعة بشكل خاص في Google Cloud Storage عبر ADC (الحد 25 ميجابايت).',
+                        })
+                      : storageStatus?.mode === 'gcs'
+                        ? (storageStatus.message ||
+                          pickText(language, {
+                            en: 'GCS mode failed readiness checks and will not fall back to local storage.',
+                            fr: 'Le mode GCS a échoué aux vérifications et ne bascule pas vers le stockage local.',
+                            ar: 'فشل التحقق من جاهزية وضع GCS ولن يتم الرجوع تلقائياً إلى التخزين المحلي.',
+                          }))
+                        : pickText(language, {
+                            en: 'Development mode (STORAGE_PROVIDER=local). Set STORAGE_PROVIDER=gcs and GCS_BUCKET_NAME on production Cloud Run (max 25 MB).',
+                            fr: 'Mode développement (STORAGE_PROVIDER=local). Définissez STORAGE_PROVIDER=gcs et GCS_BUCKET_NAME en production (max 25 Mo).',
+                            ar: 'وضع التطوير (STORAGE_PROVIDER=local). اضبط STORAGE_PROVIDER=gcs و GCS_BUCKET_NAME في بيئة الإنتاج (الحد 25 ميجابايت).',
+                          })}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void loadUploadedFiles()}
+                  disabled={loadingFiles}
+                  startIcon={
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${loadingFiles ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                  }
+                >
+                  {pickText(language, { en: 'Refresh', fr: 'Actualiser', ar: 'تحديث' })}
+                </Button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-[1fr_220px_auto] gap-3 items-end">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="wismu-file-upload-input"
+                    className="block text-xs font-medium text-[var(--text-secondary)]"
+                  >
+                    {pickText(language, {
+                      en: 'Select file (PDF, DOCX, PPTX, XLSX, TXT, MD, CSV, JSON, PNG, JPG, WEBP)',
+                      fr: 'Choisir un fichier (PDF, DOCX, PPTX, XLSX, TXT, MD, CSV, JSON, PNG, JPG, WEBP)',
+                      ar: 'اختر ملفاً (PDF, DOCX, PPTX, XLSX, TXT, MD, CSV, JSON, PNG, JPG, WEBP)',
+                    })}
+                  </label>
+                  <input
+                    ref={fileInputRef}
+                    id="wismu-file-upload-input"
+                    type="file"
+                    accept={ACCEPTED_UPLOAD_EXTENSIONS}
+                    onChange={(e) => {
+                      const picked = e.target.files?.[0] ?? null;
+                      setSelectedUploadFile(picked);
+                      setUploadSuccessMsg('');
+                      setFilesError('');
+                    }}
+                    className="block w-full text-xs text-[var(--text-secondary)] file:me-3 file:rounded-[var(--radius-md)] file:border file:border-[var(--border-subtle)] file:bg-[var(--bg-surface-subtle)] file:px-3 file:py-2 file:text-xs file:font-medium file:text-[var(--text-primary)] hover:file:border-[var(--border-strong)] file:cursor-pointer cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <Select
+                    label={pickText(language, {
+                      en: 'Link to project (optional)',
+                      fr: 'Lier à un projet (optionnel)',
+                      ar: 'ربط بمشروع (اختياري)',
+                    })}
+                    value={uploadProjectId}
+                    onChange={(e) => setUploadProjectId(e.target.value)}
+                    options={[
+                      {
+                        value: '',
+                        label: pickText(language, {
+                          en: 'Personal / unlinked',
+                          fr: 'Personnel / non lié',
+                          ar: 'شخصي / غير مرتبط',
+                        }),
+                      },
+                      ...projects.map((p) => ({ value: String(p.id), label: p.title })),
+                    ]}
+                  />
+                </div>
+
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  disabled={!selectedUploadFile || uploadingFile}
+                  onClick={() => void handleUploadFile()}
+                  startIcon={
+                    uploadingFile ? (
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Upload className="h-4 w-4" aria-hidden="true" />
+                    )
+                  }
+                >
+                  {uploadingFile
+                    ? pickText(language, { en: 'Uploading…', fr: 'Envoi…', ar: 'جاري الرفع…' })
+                    : pickText(language, { en: 'Upload file', fr: 'Importer', ar: 'رفع الملف' })}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          {filesError && (
+            <Alert
+              variant="error"
+              title={pickText(language, {
+                en: 'File operation failed',
+                fr: 'Erreur sur le fichier',
+                ar: 'تعذّر تنفيذ العملية على الملف',
+              })}
+              onDismiss={() => setFilesError('')}
+            >
+              {filesError}
+            </Alert>
+          )}
+
+          {uploadSuccessMsg && (
+            <Alert
+              variant="success"
+              title={pickText(language, {
+                en: 'Upload complete',
+                fr: 'Import terminé',
+                ar: 'اكتمل الرفع',
+              })}
+              onDismiss={() => setUploadSuccessMsg('')}
+            >
+              {uploadSuccessMsg}
+            </Alert>
+          )}
+
+          {/* Filter Row */}
+          <div className="flex flex-wrap items-end justify-between gap-3 rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
+            <div className="w-full sm:w-64">
+              <Select
+                label={pickText(language, {
+                  en: 'Filter by project',
+                  fr: 'Filtrer par projet',
+                  ar: 'تصفية حسب المشروع',
+                })}
+                value={fileProjectFilter}
+                onChange={(e) => setFileProjectFilter(e.target.value)}
+                options={[
+                  {
+                    value: 'all',
+                    label: pickText(language, {
+                      en: 'All files',
+                      fr: 'Tous les fichiers',
+                      ar: 'جميع الملفات',
+                    }),
+                  },
+                  {
+                    value: 'unlinked',
+                    label: pickText(language, {
+                      en: 'Unlinked / personal',
+                      fr: 'Non liés / personnels',
+                      ar: 'غير مرتبطة / شخصية',
+                    }),
+                  },
+                  ...projects.map((p) => ({ value: String(p.id), label: p.title })),
+                ]}
+              />
+            </div>
+            <span className="text-xs text-[var(--text-muted)] tabular-nums">
+              {filteredFiles.length}{' '}
+              {pickText(language, { en: 'file(s)', fr: 'fichier(s)', ar: 'ملف' })}
+            </span>
+          </div>
+
+          {loadingFiles ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+              <SkeletonCard />
+              <SkeletonCard />
+              <SkeletonCard />
+            </div>
+          ) : filteredFiles.length === 0 ? (
+            <EmptyState
+              icon={<Upload className="h-6 w-6 text-[var(--text-muted)]" aria-hidden="true" />}
+              title={
+                uploadedFiles.length === 0
+                  ? pickText(language, {
+                      en: 'No uploaded files yet',
+                      fr: 'Aucun fichier importé',
+                      ar: 'لا توجد ملفات مرفوعة بعد',
+                    })
+                  : pickText(language, {
+                      en: 'No files match your filters',
+                      fr: 'Aucun fichier ne correspond aux filtres',
+                      ar: 'لا توجد ملفات مطابقة للتصفية',
+                    })
+              }
+              description={pickText(language, {
+                en: 'Upload reference documents, slide decks, worksheets, or images to keep them accessible across your projects.',
+                fr: 'Importez des documents de référence, supports ou images pour les retrouver dans tous vos projets.',
+                ar: 'ارفع المستندات المرجعية والعروض وأوراق العمل أو الصور لتبقى متاحة عبر مشاريعك.',
+              })}
+            />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+              {filteredFiles.map((file) => {
+                const isBusy = fileActionBusyId === file.id;
+                const linkedTitle =
+                  file.projectId !== null ? projectTitleMap.get(file.projectId) : undefined;
+                const providerBadgeVariant =
+                  file.storageProvider === 'gcs'
+                    ? 'success'
+                    : file.storageProvider === 'local-storage'
+                      ? 'warning'
+                      : 'neutral';
+                return (
+                  <Card key={file.id} className="flex flex-col h-full">
+                    <CardHeader className="pb-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="neutral" className="font-mono text-[10px]">
+                          {fileExtensionLabel(file.originalName, file.mimeType)}
+                        </Badge>
+                        <Badge variant={providerBadgeVariant} className="font-mono text-[10px]">
+                          {file.storageProvider}
+                        </Badge>
+                        <span className="text-xs text-[var(--text-muted)] font-mono tabular-nums">
+                          {formatFileSize(file.sizeBytes)}
+                        </span>
+                      </div>
+                      <CardTitle className="mt-2 text-base leading-snug break-words">
+                        <span dir="auto" className="bidi-isolate">
+                          {file.originalName}
+                        </span>
+                      </CardTitle>
+                      <CardDescription className="text-xs">
+                        {linkedTitle ??
+                          pickText(language, {
+                            en: 'Personal library file',
+                            fr: 'Fichier personnel',
+                            ar: 'ملف في المكتبة الشخصية',
+                          })}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="flex-1">
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        {pickText(language, { en: 'Uploaded', fr: 'Importé le', ar: 'تاريخ الرفع' })}:{' '}
+                        {formatShortDate(file.createdAt, language)}
+                      </p>
+                    </CardContent>
+                    <CardFooter className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={isBusy}
+                        onClick={() => void handleDownloadFile(file)}
+                        startIcon={
+                          isBusy ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                          )
+                        }
+                      >
+                        {pickText(language, { en: 'Download', fr: 'Télécharger', ar: 'تنزيل' })}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={isBusy}
+                        onClick={() => void handleDeleteFile(file)}
+                        aria-label={pickText(language, {
+                          en: 'Delete file',
+                          fr: 'Supprimer le fichier',
+                          ar: 'حذف الملف',
+                        })}
+                        startIcon={<Trash2 className="h-3.5 w-3.5 text-[var(--status-error-fg)]" aria-hidden="true" />}
+                      >
+                        {pickText(language, { en: 'Delete', fr: 'Supprimer', ar: 'حذف' })}
+                      </Button>
+                    </CardFooter>
+                  </Card>
+                );
+              })}
             </div>
           )}
         </div>
