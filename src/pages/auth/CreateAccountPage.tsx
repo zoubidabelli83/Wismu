@@ -53,6 +53,7 @@ export function CreateAccountPage({ onNavigate }: CreateAccountPageProps) {
 
   const [errors, setErrors] = useState<RegisterErrors>({});
   const [authError, setAuthError] = useState<AuthErrorCode | null>(null);
+  const [profileSyncError, setProfileSyncError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
 
@@ -67,6 +68,7 @@ export function CreateAccountPage({ onNavigate }: CreateAccountPageProps) {
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setAuthError(null);
+    setProfileSyncError(null);
 
     const nextErrors: RegisterErrors = {};
     if (!fullName.trim()) {
@@ -103,6 +105,13 @@ export function CreateAccountPage({ onNavigate }: CreateAccountPageProps) {
     setSubmitting(true);
     try {
       await registerWithFirebaseEmail(email, password, fullName);
+    } catch (err) {
+      setAuthError(mapFirebaseAuthError(err));
+      setSubmitting(false);
+      return;
+    }
+
+    try {
       // Sync user record & profile metadata to PostgreSQL using verified server-side identity
       await updateProfile({
         fullName: fullName.trim(),
@@ -113,7 +122,11 @@ export function CreateAccountPage({ onNavigate }: CreateAccountPageProps) {
       setLanguage(preferredLanguage);
       onNavigate('verify-email');
     } catch (err) {
-      setAuthError(mapFirebaseAuthError(err));
+      setProfileSyncError(
+        err instanceof Error
+          ? `Your account was created, but your profile could not be saved yet: ${err.message}`
+          : 'Your account was created, but your profile could not be saved yet. Please sign in and retry.',
+      );
     } finally {
       setSubmitting(false);
     }
@@ -161,6 +174,16 @@ export function CreateAccountPage({ onNavigate }: CreateAccountPageProps) {
             onDismiss={() => setAuthError(null)}
           >
             {at.errors[authError].message}
+          </Alert>
+        )}
+        {profileSyncError && (
+          <Alert
+            variant="error"
+            title="Profile sync failed"
+            dismissLabel={t.common.dismiss}
+            onDismiss={() => setProfileSyncError(null)}
+          >
+            {profileSyncError}
           </Alert>
         )}
 

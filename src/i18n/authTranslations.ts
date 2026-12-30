@@ -221,6 +221,11 @@ export const AUTH_TRANSLATIONS: Record<Language, AuthTranslations> = {
         message:
           'This sign-in provider is not yet enabled in the Firebase project settings. Please contact the administrator or try another sign-in option.',
       },
+      'auth/unauthorized-domain': {
+        title: 'Domain not authorized',
+        message:
+          'This domain is not authorized in Firebase Authentication settings. Add this domain to Firebase Console → Authentication → Settings → Authorized domains and try again.',
+      },
       'auth/too-many-requests': {
         title: 'Too many attempts',
         message: 'Access to this account has been temporarily paused due to repeated requests. Please wait and try again.',
@@ -403,6 +408,11 @@ export const AUTH_TRANSLATIONS: Record<Language, AuthTranslations> = {
         message:
           'Ce fournisseur n’est pas encore activé dans les paramètres Firebase. Veuillez réessayer plus tard ou utiliser une autre méthode.',
       },
+      'auth/unauthorized-domain': {
+        title: 'Domaine non autorisé',
+        message:
+          'Ce domaine n’est pas autorisé dans Firebase Authentication. Ajoutez-le dans la console Firebase → Authentication → Paramètres → Domaines autorisés.',
+      },
       'auth/too-many-requests': {
         title: 'Trop de tentatives',
         message: 'Veuillez patienter quelques instants avant de réessayer.',
@@ -583,6 +593,11 @@ export const AUTH_TRANSLATIONS: Record<Language, AuthTranslations> = {
       'auth/operation-not-allowed': {
         title: 'طريقة الدخول غير مفعّلة',
         message: 'لم يتم تفعيل مزوّد تسجيل الدخول هذا بعد في إعدادات Firebase. يرجى اختيار طريقة أخرى.',
+      },
+      'auth/unauthorized-domain': {
+        title: 'النطاق غير مصرّح به',
+        message:
+          'هذا النطاق غير مضاف في إعدادات النطاقات المصرّح بها في Firebase Authentication. أضف النطاق من وحدة تحكم Firebase ثم أعد المحاولة.',
       },
       'auth/too-many-requests': {
         title: 'محاولات كثيرة جداً',

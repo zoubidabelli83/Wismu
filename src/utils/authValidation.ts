@@ -42,6 +42,7 @@ export function isAuthErrorCode(value: string | null): value is AuthErrorCode {
     value === 'auth/popup-closed' ||
     value === 'auth/invalid-action-code' ||
     value === 'auth/operation-not-allowed' ||
+    value === 'auth/unauthorized-domain' ||
     value === 'auth/too-many-requests' ||
     value === 'auth/network-request-failed' ||
     value === 'auth/unknown'
@@ -74,6 +75,8 @@ export function mapFirebaseAuthError(error: unknown): AuthErrorCode {
     case 'auth/operation-not-allowed':
     case 'auth/configuration-not-found':
       return 'auth/operation-not-allowed';
+    case 'auth/unauthorized-domain':
+      return 'auth/unauthorized-domain';
     case 'auth/too-many-requests':
       return 'auth/too-many-requests';
     case 'auth/network-request-failed':

@@ -84,6 +84,7 @@ export type AuthErrorCode =
   | 'auth/popup-closed'
   | 'auth/invalid-action-code'
   | 'auth/operation-not-allowed'
+  | 'auth/unauthorized-domain'
   | 'auth/too-many-requests'
   | 'auth/network-request-failed'
   | 'auth/unknown';

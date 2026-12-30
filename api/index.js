@@ -4226,7 +4226,7 @@ var revocationUnavailableUntil = 0;
 var revocationFallbackWarned = false;
 function isRevocationCheckInfrastructureError(err) {
   const code = getFirebaseAuthErrorCode(err);
-  if (code === "auth/insufficient-permission" || code === "auth/project-not-found") {
+  if (code === "auth/insufficient-permission" || code === "auth/project-not-found" || code === "app/invalid-credential") {
     return true;
   }
   if (code === "auth/internal-error") {
