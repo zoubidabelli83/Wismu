@@ -12,6 +12,7 @@ import {
   updateResource,
   type ResourceRecord,
 } from './resourceService.ts';
+import { deleteFileMetadata } from './fileService.ts';
 import { storeGeneratedResourceFile } from './resourceStorageService.ts';
 
 export const RESOURCE_TYPES = [
@@ -492,18 +493,24 @@ export async function acceptAndSaveResource(
     format: 'md',
   });
 
-  const resource = await createResource(projectId, ownerId, {
-    resourceType: input.resourceType,
-    title: input.title,
-    targetAudience: input.targetAudience,
-    language: input.language,
-    instructions: input.instructions,
-    content: input.content,
-    filePath: stored.filePath,
-    fileId: stored.fileRecord.id,
-    version: 1,
-    status: input.status,
-  });
+  let resource: ResourceRecord;
+  try {
+    resource = await createResource(projectId, ownerId, {
+      resourceType: input.resourceType,
+      title: input.title,
+      targetAudience: input.targetAudience,
+      language: input.language,
+      instructions: input.instructions,
+      content: input.content,
+      filePath: stored.filePath,
+      fileId: stored.fileRecord.id,
+      version: 1,
+      status: input.status,
+    });
+  } catch (err) {
+    await deleteFileMetadata(stored.fileRecord.id, ownerId).catch(() => undefined);
+    throw err;
+  }
 
   await writeResourceVersionSnapshot({
     projectId,
@@ -533,17 +540,23 @@ export async function saveResourceRevision(
     format: 'md',
   });
 
-  const updated = await updateResource(projectId, resourceId, ownerId, {
-    title: nextTitle,
-    targetAudience: input.targetAudience ?? existing.targetAudience,
-    language: input.language ?? existing.language,
-    instructions: input.instructions ?? existing.instructions,
-    content: input.content,
-    filePath: stored.filePath,
-    fileId: stored.fileRecord.id,
-    version: nextVersion,
-    status: input.status ?? existing.status,
-  });
+  let updated: ResourceRecord;
+  try {
+    updated = await updateResource(projectId, resourceId, ownerId, {
+      title: nextTitle,
+      targetAudience: input.targetAudience ?? existing.targetAudience,
+      language: input.language ?? existing.language,
+      instructions: input.instructions ?? existing.instructions,
+      content: input.content,
+      filePath: stored.filePath,
+      fileId: stored.fileRecord.id,
+      version: nextVersion,
+      status: input.status ?? existing.status,
+    });
+  } catch (err) {
+    await deleteFileMetadata(stored.fileRecord.id, ownerId).catch(() => undefined);
+    throw err;
+  }
 
   await writeResourceVersionSnapshot({
     projectId,

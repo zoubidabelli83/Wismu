@@ -39,6 +39,7 @@ function sendExportedDocument(res: Response, exported: ExportedDocument): void {
   res.setHeader('Content-Disposition', exported.contentDisposition);
   res.setHeader('Content-Length', String(exported.buffer.byteLength));
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'private, no-store');
   res.status(200).send(exported.buffer);
 }
 

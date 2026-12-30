@@ -4092,6 +4092,7 @@ var firebase_applet_config_default = {
   appId: "1:765485956432:web:af41fce31ad8c65b628055",
   apiKey: "AIzaSyB7setyYvc65EuX0pU10rgnIw9HI6Do7mQ",
   authDomain: "stalwart-outlet-gtpdm.firebaseapp.com",
+  firestoreDatabaseId: "ai-studio-wismulearningeco-0c3eafb7-80cc-42a1-93ea-4db2dcd50318",
   storageBucket: "stalwart-outlet-gtpdm.firebasestorage.app",
   messagingSenderId: "765485956432",
   measurementId: "",
@@ -8985,6 +8986,7 @@ function sendExportedDocument(res, exported) {
   res.setHeader("Content-Disposition", exported.contentDisposition);
   res.setHeader("Content-Length", String(exported.buffer.byteLength));
   res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Cache-Control", "private, no-store");
   res.status(200).send(exported.buffer);
 }
 var exportRouter = Router5();
@@ -9065,6 +9067,7 @@ import multer from "multer";
 // server/services/fileService.ts
 init_client();
 init_errors();
+init_logger();
 import crypto2 from "node:crypto";
 import path3 from "node:path";
 import { and as and10, desc as desc5, eq as eq11 } from "drizzle-orm";
@@ -9116,6 +9119,23 @@ import { Storage } from "@google-cloud/storage";
 var LOCAL_UPLOAD_ROOT = path2.resolve(process.cwd(), "storage", "uploads");
 var GCS_BUCKET_NAME_REGEX = /^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$/;
 var DEFAULT_READINESS_CACHE_MS = 6e4;
+var DEFAULT_SIGNED_URL_SECONDS = 300;
+var MIN_SIGNED_URL_SECONDS = 60;
+var MAX_SIGNED_URL_SECONDS = 900;
+var DELETE_MAX_RETRIES = 2;
+var DELETE_RETRY_BASE_MS = 40;
+function isRetryableGcsError(err) {
+  const code = typeof err === "object" && err !== null && "code" in err ? err.code : void 0;
+  const numeric = typeof code === "number" ? code : Number(code);
+  if (numeric === 429 || numeric === 500 || numeric === 502 || numeric === 503 || numeric === 504) {
+    return true;
+  }
+  const msg = err instanceof Error ? err.message.toLowerCase() : "";
+  return msg.includes("econnreset") || msg.includes("etimedout") || msg.includes("socket hang up") || msg.includes("temporarily unavailable");
+}
+async function sleep2(ms) {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
 var cachedStorage = null;
 var cachedBucket = null;
 var cachedBucketKey = "";
@@ -9179,6 +9199,13 @@ function resolveStorageConfig() {
     configured: true,
     configError: null
   };
+}
+function getActiveStorageMode() {
+  const config = resolveStorageConfig();
+  if (config.mode === "gcs" && config.configError && config.configError.startsWith("Invalid STORAGE_PROVIDER")) {
+    throw new AppError(503, "STORAGE_CONFIG_ERROR", config.configError);
+  }
+  return config.mode;
 }
 function getActiveStorageProvider() {
   const config = resolveStorageConfig();
@@ -9412,6 +9439,13 @@ function assertValidStorageKey(storageKey) {
   }
   return trimmed;
 }
+function assertOwnedStorageKey(storageKey, ownerId) {
+  const safeKey = assertValidStorageKey(storageKey);
+  if (!Number.isInteger(ownerId) || ownerId <= 0 || !safeKey.startsWith(`users/${ownerId}/`)) {
+    throw new AppError(403, "FORBIDDEN", "You do not have permission to access this file.");
+  }
+  return safeKey;
+}
 function resolveLocalPath(storageKey) {
   const safeKey = assertValidStorageKey(storageKey);
   const fullPath = path2.resolve(LOCAL_UPLOAD_ROOT, safeKey);
@@ -9504,37 +9538,86 @@ async function downloadStorageObject(params) {
 async function deleteStorageObject(params) {
   let safeKey;
   try {
-    safeKey = assertValidStorageKey(params.storageKey);
-  } catch {
-    return;
+    safeKey = params.ownerId !== void 0 ? assertOwnedStorageKey(params.storageKey, params.ownerId) : assertValidStorageKey(params.storageKey);
+  } catch (err) {
+    return {
+      deleted: false,
+      notFound: false,
+      error: err instanceof AppError ? err : new AppError(400, "BAD_REQUEST", "Invalid storage key.")
+    };
   }
   if (params.provider === "gcs") {
+    let bucket;
     try {
-      const bucket = getBucket();
-      await bucket.file(safeKey).delete({ ignoreNotFound: true });
+      bucket = getBucket();
     } catch (err) {
-      const { appError } = mapGcsErrorToAppError(err, "file deletion");
-      logger.warn("gcs_delete_failed", {
-        provider: "gcs",
-        code: appError.code
-      });
+      const { appError: appError2 } = mapGcsErrorToAppError(err, "file deletion");
+      logger.error("gcs_delete_failed", { provider: "gcs", code: appError2.code });
+      return { deleted: false, notFound: false, error: appError2 };
     }
-    return;
+    let lastErr = null;
+    for (let attempt = 0; attempt <= DELETE_MAX_RETRIES; attempt += 1) {
+      try {
+        await bucket.file(safeKey).delete({ ignoreNotFound: true });
+        return { deleted: true, notFound: false };
+      } catch (err) {
+        const code = typeof err === "object" && err !== null && "code" in err ? Number(err.code) : void 0;
+        const lowerMsg = err instanceof Error ? err.message.toLowerCase() : "";
+        if (code === 404 && !lowerMsg.includes("bucket")) {
+          return { deleted: true, notFound: true };
+        }
+        lastErr = err;
+        if (attempt < DELETE_MAX_RETRIES && isRetryableGcsError(err)) {
+          await sleep2(DELETE_RETRY_BASE_MS * Math.pow(2, attempt));
+          continue;
+        }
+        break;
+      }
+    }
+    const { appError } = mapGcsErrorToAppError(lastErr, "file deletion");
+    logger.error("gcs_delete_failed", { provider: "gcs", code: appError.code });
+    return { deleted: false, notFound: false, error: appError };
   }
   if (params.provider === "local-storage" || params.provider === "gcs-staged") {
     const diskPath = resolveLocalPath(safeKey);
-    await fs2.unlink(diskPath).catch(() => void 0);
+    try {
+      await fs2.unlink(diskPath);
+      return { deleted: true, notFound: false };
+    } catch (err) {
+      const code = typeof err === "object" && err !== null && "code" in err ? String(err.code) : "";
+      if (code === "ENOENT") {
+        return { deleted: true, notFound: true };
+      }
+      logger.error("local_delete_failed", { provider: params.provider, code });
+      return {
+        deleted: false,
+        notFound: false,
+        error: new AppError(500, "STORAGE_DELETE_FAILED", "Unable to remove stored file.")
+      };
+    }
   }
+  if (params.provider === "gcs-pending") {
+    return { deleted: true, notFound: true };
+  }
+  return { deleted: true, notFound: true };
 }
-async function generateSignedDownloadUrl(params) {
+async function generateSignedDownloadUrlDetailed(params) {
+  const mode = getActiveStorageMode();
+  if (mode !== "gcs") {
+    return { url: null, expiresInSeconds: null, reason: "LOCAL_MODE" };
+  }
   let bucket;
   try {
     bucket = getBucket();
   } catch {
-    return null;
+    return { url: null, expiresInSeconds: null, reason: "STORAGE_UNAVAILABLE" };
   }
-  const safeKey = assertValidStorageKey(params.storageKey);
-  const expiresInSeconds = Math.max(60, Math.min(3600, params.expiresInSeconds ?? 900));
+  const safeKey = params.ownerId !== void 0 ? assertOwnedStorageKey(params.storageKey, params.ownerId) : assertValidStorageKey(params.storageKey);
+  const requested = params.expiresInSeconds ?? DEFAULT_SIGNED_URL_SECONDS;
+  const expiresInSeconds = Math.max(
+    MIN_SIGNED_URL_SECONDS,
+    Math.min(MAX_SIGNED_URL_SECONDS, Math.floor(requested))
+  );
   const expires = Date.now() + expiresInSeconds * 1e3;
   try {
     const [url] = await bucket.file(safeKey).getSignedUrl({
@@ -9543,13 +9626,13 @@ async function generateSignedDownloadUrl(params) {
       expires,
       responseDisposition: buildContentDisposition(params.originalName)
     });
-    return { url, expiresInSeconds };
+    return { url, expiresInSeconds, reason: null };
   } catch (err) {
-    const { appError } = mapGcsErrorToAppError(err, "signed URL generation");
-    logger.debug("gcs_signed_url_unavailable", {
-      code: appError.code
-    });
-    return null;
+    const msg = err instanceof Error ? err.message.toLowerCase() : "";
+    const isSigningMissing = msg.includes("signblob") || msg.includes("client_email") || msg.includes("private key") || msg.includes("credentials") || msg.includes("signing");
+    const reason = isSigningMissing ? "SIGNING_CREDENTIALS_UNAVAILABLE" : "STORAGE_UNAVAILABLE";
+    logger.debug("gcs_signed_url_unavailable", { reason });
+    return { url: null, expiresInSeconds: null, reason };
   }
 }
 
@@ -9668,14 +9751,26 @@ async function uploadFile(input) {
     if (!created) throw new Error("File record creation returned no row.");
     return created;
   } catch (err) {
-    await deleteStorageObject({ storageKey, provider }).catch(() => void 0);
+    const cleanup = await deleteStorageObject({
+      storageKey,
+      provider,
+      ownerId: input.ownerId
+    });
+    if (!cleanup.deleted) {
+      logger.error("file_upload_rollback_failed", {
+        provider,
+        ownerId: input.ownerId,
+        code: cleanup.error?.code
+      });
+    }
     handleDbError("fileService.uploadFile", err);
   }
 }
 async function downloadOwnedFile(fileId, ownerId) {
   const file = await getOwnedFileById(fileId, ownerId);
+  const safeKey = assertOwnedStorageKey(file.storageKey, ownerId);
   const buffer = await downloadStorageObject({
-    storageKey: file.storageKey,
+    storageKey: safeKey,
     provider: file.storageProvider
   });
   if (!buffer) {
@@ -9685,39 +9780,55 @@ async function downloadOwnedFile(fileId, ownerId) {
 }
 async function getOwnedFileSignedUrl(fileId, ownerId) {
   const file = await getOwnedFileById(fileId, ownerId);
+  const safeKey = assertOwnedStorageKey(file.storageKey, ownerId);
   if (file.storageProvider === "gcs") {
-    const signed = await generateSignedDownloadUrl({
-      storageKey: file.storageKey,
-      originalName: file.originalName
+    const detailed = await generateSignedDownloadUrlDetailed({
+      storageKey: safeKey,
+      originalName: file.originalName,
+      ownerId,
+      expiresInSeconds: DEFAULT_SIGNED_URL_SECONDS
     });
-    if (signed) {
+    if (detailed.url && detailed.expiresInSeconds !== null) {
       return {
-        url: signed.url,
+        url: detailed.url,
         provider: "gcs",
-        expiresInSeconds: signed.expiresInSeconds
+        expiresInSeconds: detailed.expiresInSeconds,
+        signingStatus: "signed"
       };
     }
+    return {
+      url: `/api/v1/files/${file.id}/download`,
+      provider: "stream",
+      expiresInSeconds: null,
+      signingStatus: detailed.reason === "SIGNING_CREDENTIALS_UNAVAILABLE" ? "stream-fallback-no-signing-creds" : detailed.reason === "LOCAL_MODE" ? "stream-local" : "stream-unavailable"
+    };
   }
   return {
     url: `/api/v1/files/${file.id}/download`,
     provider: "stream",
-    expiresInSeconds: null
+    expiresInSeconds: null,
+    signingStatus: "stream-local"
   };
 }
 async function deleteFileMetadata(fileId, ownerId) {
-  const deleted = await (async () => {
-    try {
-      const rows = await db.delete(schema_exports.files).where(and10(eq11(schema_exports.files.id, fileId), eq11(schema_exports.files.ownerId, ownerId))).returning();
-      return rows[0] ?? null;
-    } catch (err) {
-      handleDbError("fileService.deleteFileMetadata", err);
-    }
-  })();
-  if (!deleted) throw notFound("File record not found.");
-  await deleteStorageObject({
-    storageKey: deleted.storageKey,
-    provider: deleted.storageProvider
+  const existing = await getOwnedFileById(fileId, ownerId);
+  const safeKey = assertOwnedStorageKey(existing.storageKey, ownerId);
+  const deletion = await deleteStorageObject({
+    storageKey: safeKey,
+    provider: existing.storageProvider,
+    ownerId
   });
+  if (!deletion.deleted) {
+    throw deletion.error ?? new Error("Failed to delete backing storage object; database record was preserved.");
+  }
+  try {
+    const rows = await db.delete(schema_exports.files).where(and10(eq11(schema_exports.files.id, fileId), eq11(schema_exports.files.ownerId, ownerId))).returning({ id: schema_exports.files.id });
+    if (rows.length === 0) {
+      throw notFound("File record not found.");
+    }
+  } catch (err) {
+    handleDbError("fileService.deleteFileMetadata", err);
+  }
 }
 
 // server/controllers/fileController.ts
@@ -14299,10 +14410,9 @@ import { z as z26 } from "zod";
 init_projectService();
 
 // server/services/resourceStorageService.ts
+import crypto3 from "node:crypto";
 init_client();
 init_errors();
-import crypto3 from "node:crypto";
-import fs3 from "node:fs/promises";
 import path4 from "node:path";
 import { and as and25, eq as eq26 } from "drizzle-orm";
 var STORAGE_ROOT = path4.resolve(process.cwd(), "storage", "resources");
@@ -14315,14 +14425,6 @@ function sanitizeFilenameBase(raw) {
   const cleaned = raw.trim().toLowerCase().replace(/[^a-z0-9\u0600-\u06ff\u00c0-\u024f_-]+/gi, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 64);
   return cleaned || "wismu-resource";
 }
-function assertContainedPath(targetPath) {
-  const resolved = path4.resolve(targetPath);
-  const rootWithSep = STORAGE_ROOT.endsWith(path4.sep) ? STORAGE_ROOT : `${STORAGE_ROOT}${path4.sep}`;
-  if (!resolved.startsWith(rootWithSep)) {
-    throw badRequest("Invalid file storage path.");
-  }
-  return resolved;
-}
 async function storeGeneratedResourceFile(params) {
   const format = params.format ?? "md";
   const meta = FORMAT_META[format];
@@ -14330,27 +14432,16 @@ async function storeGeneratedResourceFile(params) {
   const baseName = sanitizeFilenameBase(params.title);
   const originalName = `${baseName}.${meta.ext}`;
   const payloadBuffer = Buffer.from(params.content, "utf8");
-  let storageKey;
-  let storageProvider;
-  let localDiskPath = null;
-  if (getActiveStorageProvider() === "gcs") {
-    storageKey = `users/${params.ownerId}/${fileIdToken}.${meta.ext}`;
-    const uploaded = await uploadStorageObject({
-      storageKey,
-      buffer: payloadBuffer,
-      mimeType: meta.mimeType,
-      originalName,
-      providerOverride: "gcs"
-    });
-    storageProvider = uploaded.provider;
-  } else {
-    const ownerDir = assertContainedPath(path4.join(STORAGE_ROOT, String(params.ownerId)));
-    await fs3.mkdir(ownerDir, { recursive: true });
-    storageKey = `users/${params.ownerId}/${fileIdToken}-${baseName}.${meta.ext}`;
-    localDiskPath = assertContainedPath(path4.join(ownerDir, `${fileIdToken}.${meta.ext}`));
-    await fs3.writeFile(localDiskPath, payloadBuffer);
-    storageProvider = "local-storage";
-  }
+  const activeProvider = getActiveStorageProvider();
+  const storageKey = `users/${params.ownerId}/${fileIdToken}.${meta.ext}`;
+  const uploaded = await uploadStorageObject({
+    storageKey,
+    buffer: payloadBuffer,
+    mimeType: meta.mimeType,
+    originalName,
+    providerOverride: activeProvider
+  });
+  const storageProvider = uploaded.provider;
   try {
     const [fileRecord] = await db.insert(schema_exports.files).values({
       ownerId: params.ownerId,
@@ -14368,11 +14459,11 @@ async function storeGeneratedResourceFile(params) {
       filePath: storageKey
     };
   } catch (err) {
-    if (localDiskPath) {
-      await fs3.unlink(localDiskPath).catch(() => void 0);
-    } else if (storageProvider === "gcs") {
-      await deleteStorageObject({ storageKey, provider: "gcs" }).catch(() => void 0);
-    }
+    await deleteStorageObject({
+      storageKey,
+      provider: storageProvider,
+      ownerId: params.ownerId
+    }).catch(() => void 0);
     handleDbError("resourceStorageService.storeGeneratedResourceFile", err);
   }
 }
@@ -14834,18 +14925,24 @@ async function acceptAndSaveResource(projectId, ownerId, input) {
     content: input.content,
     format: "md"
   });
-  const resource = await createResource(projectId, ownerId, {
-    resourceType: input.resourceType,
-    title: input.title,
-    targetAudience: input.targetAudience,
-    language: input.language,
-    instructions: input.instructions,
-    content: input.content,
-    filePath: stored.filePath,
-    fileId: stored.fileRecord.id,
-    version: 1,
-    status: input.status
-  });
+  let resource;
+  try {
+    resource = await createResource(projectId, ownerId, {
+      resourceType: input.resourceType,
+      title: input.title,
+      targetAudience: input.targetAudience,
+      language: input.language,
+      instructions: input.instructions,
+      content: input.content,
+      filePath: stored.filePath,
+      fileId: stored.fileRecord.id,
+      version: 1,
+      status: input.status
+    });
+  } catch (err) {
+    await deleteFileMetadata(stored.fileRecord.id, ownerId).catch(() => void 0);
+    throw err;
+  }
   await writeResourceVersionSnapshot({
     projectId,
     ownerId,
@@ -14865,17 +14962,23 @@ async function saveResourceRevision(projectId, resourceId, ownerId, input) {
     content: input.content,
     format: "md"
   });
-  const updated = await updateResource(projectId, resourceId, ownerId, {
-    title: nextTitle,
-    targetAudience: input.targetAudience ?? existing.targetAudience,
-    language: input.language ?? existing.language,
-    instructions: input.instructions ?? existing.instructions,
-    content: input.content,
-    filePath: stored.filePath,
-    fileId: stored.fileRecord.id,
-    version: nextVersion,
-    status: input.status ?? existing.status
-  });
+  let updated;
+  try {
+    updated = await updateResource(projectId, resourceId, ownerId, {
+      title: nextTitle,
+      targetAudience: input.targetAudience ?? existing.targetAudience,
+      language: input.language ?? existing.language,
+      instructions: input.instructions ?? existing.instructions,
+      content: input.content,
+      filePath: stored.filePath,
+      fileId: stored.fileRecord.id,
+      version: nextVersion,
+      status: input.status ?? existing.status
+    });
+  } catch (err) {
+    await deleteFileMetadata(stored.fileRecord.id, ownerId).catch(() => void 0);
+    throw err;
+  }
   await writeResourceVersionSnapshot({
     projectId,
     ownerId,
@@ -15014,10 +15117,9 @@ resourceGenerationRouter.get(
     const resource = await getResourceById(projectId, resourceId, ownerId);
     const exported = formatResourceForExport({ resource, format });
     res.setHeader("Content-Type", exported.mimeType);
-    res.setHeader(
-      "Content-Disposition",
-      `attachment; filename="${exported.filename.replace(/[^\x20-\x7E]/g, "_")}"`
-    );
+    res.setHeader("Content-Disposition", buildContentDisposition(exported.filename));
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "private, no-store");
     res.status(200).send(exported.body);
   })
 );

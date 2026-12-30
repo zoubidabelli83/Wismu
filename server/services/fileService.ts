@@ -3,11 +3,14 @@ import path from 'node:path';
 import { and, desc, eq } from 'drizzle-orm';
 import { db, handleDbError, schema } from '../database/client.ts';
 import { badRequest, notFound } from '../utils/errors.ts';
+import { logger } from '../utils/logger.ts';
 import { ALLOWED_MIME_SET, MAX_FILE_SIZE_BYTES } from '../validators/files.ts';
 import {
+  assertOwnedStorageKey,
+  DEFAULT_SIGNED_URL_SECONDS,
   deleteStorageObject,
   downloadStorageObject,
-  generateSignedDownloadUrl,
+  generateSignedDownloadUrlDetailed,
   getActiveStorageProvider,
   uploadStorageObject,
 } from './gcsStorageService.ts';
@@ -187,7 +190,18 @@ export async function uploadFile(input: UploadFileInput): Promise<FileRecord> {
     if (!created) throw new Error('File record creation returned no row.');
     return created;
   } catch (err) {
-    await deleteStorageObject({ storageKey, provider }).catch(() => undefined);
+    const cleanup = await deleteStorageObject({
+      storageKey,
+      provider,
+      ownerId: input.ownerId,
+    });
+    if (!cleanup.deleted) {
+      logger.error('file_upload_rollback_failed', {
+        provider,
+        ownerId: input.ownerId,
+        code: cleanup.error?.code,
+      });
+    }
     handleDbError('fileService.uploadFile', err);
   }
 }
@@ -197,8 +211,9 @@ export async function downloadOwnedFile(
   ownerId: number,
 ): Promise<{ file: FileRecord; buffer: Buffer }> {
   const file = await getOwnedFileById(fileId, ownerId);
+  const safeKey = assertOwnedStorageKey(file.storageKey, ownerId);
   const buffer = await downloadStorageObject({
-    storageKey: file.storageKey,
+    storageKey: safeKey,
     provider: file.storageProvider,
   });
 
@@ -211,45 +226,83 @@ export async function downloadOwnedFile(
 export async function getOwnedFileSignedUrl(
   fileId: number,
   ownerId: number,
-): Promise<{ url: string; provider: 'gcs' | 'stream'; expiresInSeconds: number | null }> {
+): Promise<{
+  url: string;
+  provider: 'gcs' | 'stream';
+  expiresInSeconds: number | null;
+  signingStatus: 'signed' | 'stream-fallback-no-signing-creds' | 'stream-local' | 'stream-unavailable';
+}> {
   const file = await getOwnedFileById(fileId, ownerId);
+  const safeKey = assertOwnedStorageKey(file.storageKey, ownerId);
+
   if (file.storageProvider === 'gcs') {
-    const signed = await generateSignedDownloadUrl({
-      storageKey: file.storageKey,
+    const detailed = await generateSignedDownloadUrlDetailed({
+      storageKey: safeKey,
       originalName: file.originalName,
+      ownerId,
+      expiresInSeconds: DEFAULT_SIGNED_URL_SECONDS,
     });
-    if (signed) {
+    if (detailed.url && detailed.expiresInSeconds !== null) {
       return {
-        url: signed.url,
+        url: detailed.url,
         provider: 'gcs',
-        expiresInSeconds: signed.expiresInSeconds,
+        expiresInSeconds: detailed.expiresInSeconds,
+        signingStatus: 'signed',
       };
     }
+    return {
+      url: `/api/v1/files/${file.id}/download`,
+      provider: 'stream',
+      expiresInSeconds: null,
+      signingStatus:
+        detailed.reason === 'SIGNING_CREDENTIALS_UNAVAILABLE'
+          ? 'stream-fallback-no-signing-creds'
+          : detailed.reason === 'LOCAL_MODE'
+            ? 'stream-local'
+            : 'stream-unavailable',
+    };
   }
+
   return {
     url: `/api/v1/files/${file.id}/download`,
     provider: 'stream',
     expiresInSeconds: null,
+    signingStatus: 'stream-local',
   };
 }
 
+/**
+ * Deletes backing object FIRST (with bounded retry & ignoreNotFound) and only removes
+ * the PostgreSQL metadata row after storage confirms deletion or object absence.
+ * If storage deletion fails, PostgreSQL retains the record and a sanitized 503 error is thrown
+ * so the operation never silently reports success or leaves unreferenced GCS objects.
+ */
 export async function deleteFileMetadata(fileId: number, ownerId: number): Promise<void> {
-  const deleted = await (async () => {
-    try {
-      const rows = await db
-        .delete(schema.files)
-        .where(and(eq(schema.files.id, fileId), eq(schema.files.ownerId, ownerId)))
-        .returning();
-      return rows[0] ?? null;
-    } catch (err) {
-      handleDbError('fileService.deleteFileMetadata', err);
-    }
-  })();
+  const existing = await getOwnedFileById(fileId, ownerId);
+  const safeKey = assertOwnedStorageKey(existing.storageKey, ownerId);
 
-  if (!deleted) throw notFound('File record not found.');
-
-  await deleteStorageObject({
-    storageKey: deleted.storageKey,
-    provider: deleted.storageProvider,
+  const deletion = await deleteStorageObject({
+    storageKey: safeKey,
+    provider: existing.storageProvider,
+    ownerId,
   });
+
+  if (!deletion.deleted) {
+    throw (
+      deletion.error ??
+      new Error('Failed to delete backing storage object; database record was preserved.')
+    );
+  }
+
+  try {
+    const rows = await db
+      .delete(schema.files)
+      .where(and(eq(schema.files.id, fileId), eq(schema.files.ownerId, ownerId)))
+      .returning({ id: schema.files.id });
+    if (rows.length === 0) {
+      throw notFound('File record not found.');
+    }
+  } catch (err) {
+    handleDbError('fileService.deleteFileMetadata', err);
+  }
 }

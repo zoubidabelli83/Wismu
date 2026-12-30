@@ -14,6 +14,7 @@ import {
   restoreResourceVersion,
   saveResourceRevision,
 } from '../services/resourceGenerationService.ts';
+import { buildContentDisposition } from '../services/gcsStorageService.ts';
 import { getResourceById } from '../services/resourceService.ts';
 import { formatResourceForExport, type ExportFormat } from '../services/resourceStorageService.ts';
 import { asyncHandler } from '../utils/asyncHandler.ts';
@@ -125,10 +126,9 @@ resourceGenerationRouter.get(
     const exported = formatResourceForExport({ resource, format });
 
     res.setHeader('Content-Type', exported.mimeType);
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename="${exported.filename.replace(/[^\x20-\x7E]/g, '_')}"`,
-    );
+    res.setHeader('Content-Disposition', buildContentDisposition(exported.filename));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
     res.status(200).send(exported.body);
   }),
 );

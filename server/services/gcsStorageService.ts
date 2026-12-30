@@ -58,6 +58,51 @@ export interface GcsBucketLike {
 const LOCAL_UPLOAD_ROOT = path.resolve(process.cwd(), 'storage', 'uploads');
 const GCS_BUCKET_NAME_REGEX = /^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$/;
 const DEFAULT_READINESS_CACHE_MS = 60_000;
+export const DEFAULT_SIGNED_URL_SECONDS = 300; // 5 minutes
+export const MIN_SIGNED_URL_SECONDS = 60; // 1 minute
+export const MAX_SIGNED_URL_SECONDS = 900; // 15 minutes
+const DELETE_MAX_RETRIES = 2;
+const DELETE_RETRY_BASE_MS = 40;
+
+export interface DeleteStorageObjectResult {
+  deleted: boolean;
+  notFound: boolean;
+  error?: AppError;
+}
+
+export type SignedUrlFailureReason =
+  | 'LOCAL_MODE'
+  | 'NOT_GCS_OBJECT'
+  | 'SIGNING_CREDENTIALS_UNAVAILABLE'
+  | 'STORAGE_UNAVAILABLE';
+
+export interface SignedUrlDetailedResult {
+  url: string | null;
+  expiresInSeconds: number | null;
+  reason: SignedUrlFailureReason | null;
+}
+
+function isRetryableGcsError(err: unknown): boolean {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? (err as { code?: unknown }).code
+      : undefined;
+  const numeric = typeof code === 'number' ? code : Number(code);
+  if (numeric === 429 || numeric === 500 || numeric === 502 || numeric === 503 || numeric === 504) {
+    return true;
+  }
+  const msg = err instanceof Error ? err.message.toLowerCase() : '';
+  return (
+    msg.includes('econnreset') ||
+    msg.includes('etimedout') ||
+    msg.includes('socket hang up') ||
+    msg.includes('temporarily unavailable')
+  );
+}
+
+async function sleep(ms: number): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 let cachedStorage: Storage | null = null;
 let cachedBucket: GcsBucketLike | null = null;
@@ -497,6 +542,18 @@ export function assertValidStorageKey(storageKey: string): string {
   return trimmed;
 }
 
+/**
+ * Defense-in-depth ownership check ensuring a storage key belongs strictly to `ownerId`.
+ * Prevents cross-user object reads, deletes, or signed URL issuance even if metadata were tampered.
+ */
+export function assertOwnedStorageKey(storageKey: string, ownerId: number): string {
+  const safeKey = assertValidStorageKey(storageKey);
+  if (!Number.isInteger(ownerId) || ownerId <= 0 || !safeKey.startsWith(`users/${ownerId}/`)) {
+    throw new AppError(403, 'FORBIDDEN', 'You do not have permission to access this file.');
+  }
+  return safeKey;
+}
+
 function resolveLocalPath(storageKey: string): string {
   const safeKey = assertValidStorageKey(storageKey);
   const fullPath = path.resolve(LOCAL_UPLOAD_ROOT, safeKey);
@@ -617,48 +674,118 @@ export async function downloadStorageObject(params: {
 export async function deleteStorageObject(params: {
   storageKey: string;
   provider: string;
-}): Promise<void> {
+  ownerId?: number;
+}): Promise<DeleteStorageObjectResult> {
   let safeKey: string;
   try {
-    safeKey = assertValidStorageKey(params.storageKey);
-  } catch {
-    return;
+    safeKey =
+      params.ownerId !== undefined
+        ? assertOwnedStorageKey(params.storageKey, params.ownerId)
+        : assertValidStorageKey(params.storageKey);
+  } catch (err) {
+    return {
+      deleted: false,
+      notFound: false,
+      error:
+        err instanceof AppError
+          ? err
+          : new AppError(400, 'BAD_REQUEST', 'Invalid storage key.'),
+    };
   }
 
   if (params.provider === 'gcs') {
+    let bucket: GcsBucketLike;
     try {
-      const bucket = getBucket();
-      await bucket.file(safeKey).delete({ ignoreNotFound: true });
+      bucket = getBucket();
     } catch (err) {
       const { appError } = mapGcsErrorToAppError(err, 'file deletion');
-      logger.warn('gcs_delete_failed', {
-        provider: 'gcs',
-        code: appError.code,
-      });
+      logger.error('gcs_delete_failed', { provider: 'gcs', code: appError.code });
+      return { deleted: false, notFound: false, error: appError };
     }
-    return;
+
+    let lastErr: unknown = null;
+    for (let attempt = 0; attempt <= DELETE_MAX_RETRIES; attempt += 1) {
+      try {
+        await bucket.file(safeKey).delete({ ignoreNotFound: true });
+        return { deleted: true, notFound: false };
+      } catch (err) {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err ? Number(err.code) : undefined;
+        const lowerMsg = err instanceof Error ? err.message.toLowerCase() : '';
+        // Missing object is safe and idempotent; missing bucket is a real error
+        if (code === 404 && !lowerMsg.includes('bucket')) {
+          return { deleted: true, notFound: true };
+        }
+        lastErr = err;
+        if (attempt < DELETE_MAX_RETRIES && isRetryableGcsError(err)) {
+          await sleep(DELETE_RETRY_BASE_MS * Math.pow(2, attempt));
+          continue;
+        }
+        break;
+      }
+    }
+
+    const { appError } = mapGcsErrorToAppError(lastErr, 'file deletion');
+    logger.error('gcs_delete_failed', { provider: 'gcs', code: appError.code });
+    return { deleted: false, notFound: false, error: appError };
   }
 
   if (params.provider === 'local-storage' || params.provider === 'gcs-staged') {
     const diskPath = resolveLocalPath(safeKey);
-    await fs.unlink(diskPath).catch(() => undefined);
+    try {
+      await fs.unlink(diskPath);
+      return { deleted: true, notFound: false };
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err ? String(err.code) : '';
+      if (code === 'ENOENT') {
+        return { deleted: true, notFound: true };
+      }
+      logger.error('local_delete_failed', { provider: params.provider, code });
+      return {
+        deleted: false,
+        notFound: false,
+        error: new AppError(500, 'STORAGE_DELETE_FAILED', 'Unable to remove stored file.'),
+      };
+    }
   }
+
+  // Legacy metadata-only record (e.g., gcs-pending) has no backing object
+  if (params.provider === 'gcs-pending') {
+    return { deleted: true, notFound: true };
+  }
+
+  return { deleted: true, notFound: true };
 }
 
-export async function generateSignedDownloadUrl(params: {
+export async function generateSignedDownloadUrlDetailed(params: {
   storageKey: string;
   originalName: string;
+  ownerId?: number;
   expiresInSeconds?: number;
-}): Promise<{ url: string; expiresInSeconds: number } | null> {
+}): Promise<SignedUrlDetailedResult> {
+  const mode = getActiveStorageMode();
+  if (mode !== 'gcs') {
+    return { url: null, expiresInSeconds: null, reason: 'LOCAL_MODE' };
+  }
+
   let bucket: GcsBucketLike;
   try {
     bucket = getBucket();
   } catch {
-    return null;
+    return { url: null, expiresInSeconds: null, reason: 'STORAGE_UNAVAILABLE' };
   }
 
-  const safeKey = assertValidStorageKey(params.storageKey);
-  const expiresInSeconds = Math.max(60, Math.min(3600, params.expiresInSeconds ?? 900));
+  const safeKey =
+    params.ownerId !== undefined
+      ? assertOwnedStorageKey(params.storageKey, params.ownerId)
+      : assertValidStorageKey(params.storageKey);
+
+  const requested = params.expiresInSeconds ?? DEFAULT_SIGNED_URL_SECONDS;
+  const expiresInSeconds = Math.max(
+    MIN_SIGNED_URL_SECONDS,
+    Math.min(MAX_SIGNED_URL_SECONDS, Math.floor(requested)),
+  );
   const expires = Date.now() + expiresInSeconds * 1000;
 
   try {
@@ -668,12 +795,32 @@ export async function generateSignedDownloadUrl(params: {
       expires,
       responseDisposition: buildContentDisposition(params.originalName),
     });
-    return { url, expiresInSeconds };
+    return { url, expiresInSeconds, reason: null };
   } catch (err) {
-    const { appError } = mapGcsErrorToAppError(err, 'signed URL generation');
-    logger.debug('gcs_signed_url_unavailable', {
-      code: appError.code,
-    });
-    return null;
+    const msg = err instanceof Error ? err.message.toLowerCase() : '';
+    const isSigningMissing =
+      msg.includes('signblob') ||
+      msg.includes('client_email') ||
+      msg.includes('private key') ||
+      msg.includes('credentials') ||
+      msg.includes('signing');
+    const reason: SignedUrlFailureReason = isSigningMissing
+      ? 'SIGNING_CREDENTIALS_UNAVAILABLE'
+      : 'STORAGE_UNAVAILABLE';
+    logger.debug('gcs_signed_url_unavailable', { reason });
+    return { url: null, expiresInSeconds: null, reason };
   }
+}
+
+export async function generateSignedDownloadUrl(params: {
+  storageKey: string;
+  originalName: string;
+  ownerId?: number;
+  expiresInSeconds?: number;
+}): Promise<{ url: string; expiresInSeconds: number } | null> {
+  const detailed = await generateSignedDownloadUrlDetailed(params);
+  if (detailed.url && detailed.expiresInSeconds !== null) {
+    return { url: detailed.url, expiresInSeconds: detailed.expiresInSeconds };
+  }
+  return null;
 }

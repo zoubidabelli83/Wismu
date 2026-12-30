@@ -1460,9 +1460,16 @@ export const filesApi = {
   download: (id: number, fallbackFilename: string) =>
     apiDownload(`/api/v1/files/${id}/download`, fallbackFilename),
   getSignedUrl: (id: number) =>
-    apiClient.get<{ url: string; provider: 'gcs' | 'stream'; expiresInSeconds: number | null }>(
-      `/api/v1/files/${id}/signed-url`,
-    ),
+    apiClient.get<{
+      url: string;
+      provider: 'gcs' | 'stream';
+      expiresInSeconds: number | null;
+      signingStatus?:
+        | 'signed'
+        | 'stream-fallback-no-signing-creds'
+        | 'stream-local'
+        | 'stream-unavailable';
+    }>(`/api/v1/files/${id}/signed-url`),
   remove: (id: number) => apiClient.delete<void>(`/api/v1/files/${id}`),
 };
 

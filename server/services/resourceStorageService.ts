@@ -5,6 +5,7 @@ import { and, eq } from 'drizzle-orm';
 import { db, handleDbError, schema } from '../database/client.ts';
 import { badRequest, notFound } from '../utils/errors.ts';
 import {
+  assertOwnedStorageKey,
   deleteStorageObject,
   downloadStorageObject,
   getActiveStorageProvider,
@@ -55,28 +56,16 @@ export async function storeGeneratedResourceFile(params: {
   const originalName = `${baseName}.${meta.ext}`;
   const payloadBuffer = Buffer.from(params.content, 'utf8');
 
-  let storageKey: string;
-  let storageProvider: string;
-  let localDiskPath: string | null = null;
-
-  if (getActiveStorageProvider() === 'gcs') {
-    storageKey = `users/${params.ownerId}/${fileIdToken}.${meta.ext}`;
-    const uploaded = await uploadStorageObject({
-      storageKey,
-      buffer: payloadBuffer,
-      mimeType: meta.mimeType,
-      originalName,
-      providerOverride: 'gcs',
-    });
-    storageProvider = uploaded.provider;
-  } else {
-    const ownerDir = assertContainedPath(path.join(STORAGE_ROOT, String(params.ownerId)));
-    await fs.mkdir(ownerDir, { recursive: true });
-    storageKey = `users/${params.ownerId}/${fileIdToken}-${baseName}.${meta.ext}`;
-    localDiskPath = assertContainedPath(path.join(ownerDir, `${fileIdToken}.${meta.ext}`));
-    await fs.writeFile(localDiskPath, payloadBuffer);
-    storageProvider = 'local-storage';
-  }
+  const activeProvider = getActiveStorageProvider();
+  const storageKey = `users/${params.ownerId}/${fileIdToken}.${meta.ext}`;
+  const uploaded = await uploadStorageObject({
+    storageKey,
+    buffer: payloadBuffer,
+    mimeType: meta.mimeType,
+    originalName,
+    providerOverride: activeProvider,
+  });
+  const storageProvider = uploaded.provider;
 
   try {
     const [fileRecord] = await db
@@ -99,11 +88,11 @@ export async function storeGeneratedResourceFile(params: {
       filePath: storageKey,
     };
   } catch (err) {
-    if (localDiskPath) {
-      await fs.unlink(localDiskPath).catch(() => undefined);
-    } else if (storageProvider === 'gcs') {
-      await deleteStorageObject({ storageKey, provider: 'gcs' }).catch(() => undefined);
-    }
+    await deleteStorageObject({
+      storageKey,
+      provider: storageProvider,
+      ownerId: params.ownerId,
+    }).catch(() => undefined);
     handleDbError('resourceStorageService.storeGeneratedResourceFile', err);
   }
 }
@@ -121,8 +110,9 @@ export async function readOwnedResourceFile(params: {
   if (!file) throw notFound('Stored resource file not found.');
 
   if (file.storageProvider === 'gcs') {
+    const safeKey = assertOwnedStorageKey(file.storageKey, params.ownerId);
     const buffer = await downloadStorageObject({
-      storageKey: file.storageKey,
+      storageKey: safeKey,
       provider: 'gcs',
     });
     if (!buffer) return null;
@@ -133,7 +123,30 @@ export async function readOwnedResourceFile(params: {
     };
   }
 
-  // Parse UUID + extension from storageKey: users/<ownerId>/<uuid>-<base>.<ext>
+  // First try the shared local storage abstraction (./storage/uploads/users/<ownerId>/<uuid>.<ext>)
+  try {
+    const safeKey = assertOwnedStorageKey(file.storageKey, params.ownerId);
+    const sharedBuf = await downloadStorageObject({
+      storageKey: safeKey,
+      provider: file.storageProvider,
+    });
+    if (sharedBuf) {
+      return {
+        buffer: sharedBuf,
+        mimeType: file.mimeType,
+        originalName: file.originalName,
+      };
+    }
+  } catch {
+    // Legacy local snapshots may contain non-ASCII titles in storageKey; fall through safely.
+  }
+
+  // Backward-compatible read for legacy snapshots under ./storage/resources/<ownerId>/<uuid>.<ext>
+  // Never migrates or deletes existing local files.
+  const keyPrefix = `users/${params.ownerId}/`;
+  if (!file.storageKey.startsWith(keyPrefix)) {
+    return null;
+  }
   const filePart = path.basename(file.storageKey);
   const uuidMatch = filePart.match(/^([0-9a-f-]{36})(?:-[^.]+)?\.([a-z0-9]+)$/i);
   if (!uuidMatch || !uuidMatch[1] || !uuidMatch[2]) {
